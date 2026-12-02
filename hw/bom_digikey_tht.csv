@@ -1,0 +1,6 @@
+Quantity,Manufacturer Part Number,Manufacturer,Digi-Key Part Number,Reference Designators,Description,Notes
+1,86093967814755ELF,Amphenol ICC (FCI),,P1,DIN 41612 style R 96-pos male straight solder,Digi-Key product 5203859
+1,4610X-101-103LF,Bourns,4610X-1-103LF-ND,RN1,10k x9 bussed SIP-10,Pin 1 (common) at the square pad / dot
+1,PEC02DAAN,Sullins,S2012E-02-ND,JP1,2x2 male header 2.54 vertical,
+2,QPC02SXGN-RC,Sullins,S9337-ND,JP1,Jumper shunt 2.54,Only needed for the non-native modes
+2,PPTC201LFBN-RC,Sullins,S7018-ND,M1,1x20 female socket 2.54 (8.5 mm),Optional - skip if the Nano is soldered directly

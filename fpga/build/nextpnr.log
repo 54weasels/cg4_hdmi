@@ -1,0 +1,485 @@
+Info: Using uarch 'gowin' for device 'GW2AR-LV18QN88C8/I7'
+Info: constraining clock net 'clk' to 81.00 MHz
+Info: constraining clock net 'core.pclk' to 108.00 MHz
+Info: constraining clock net 'fclk' to 539.96 MHz
+
+Info: Reading constraints...
+Info: Create constant nets...
+Info: Modify LUTs...
+Info: Pack IOBs...
+Info: Pack I3C IOs...
+Info: Pack MIPI IOs...
+Info: Pack diff IOBs...
+Info: Pack FFs into IO cells...
+Info: Pack IODELAY...
+Info: Pack Input Edge Monitors...
+Info: Pack IO logic...
+Info: Pack DESER16 logic...
+Info: Pack GSR...
+Info: Pack HCLK cells...
+Info: Pack DLLDLYs...
+Info: Pack wide LUTs...
+Info: Packed MUX2_LUT8:6, MUX2_LU7:15, MUX2_LUT6:0, MUX2_LUT5:148
+Info: Pack ALUs...
+Info: Pack SSRAMs...
+Info: Constrained 620 LUTFF pairs.
+Info: Pack PLL...
+Info: Pack ADC...
+Info: Pack GW JTAG...
+Info: Pack BSRAMs...
+Info: Pack DSP...
+Info: Pack INV...
+Info: Pack buffered nets...
+Info: Pack EMCU and UserFlash cells...
+Info: Pack UserFlash cells...
+Info: Pack DQCE cells...
+Info: Pack DCS cells...
+Info: Checksum: 0x73e96f9b
+
+Info: Device utilisation:
+Info: 	                 VCC:       1/      1   100%
+Info: 	                 IOB:      50/     66    75%
+Info: 	                LUT4:    2565/  20736    12%
+Info: 	            IOLOGICI:       0/    384     0%
+Info: 	            IOLOGICO:       5/    384     1%
+Info: 	           MUX2_LUT5:     256/  10368     2%
+Info: 	           MUX2_LUT6:      54/   5184     1%
+Info: 	           MUX2_LUT7:      27/   2592     1%
+Info: 	           MUX2_LUT8:       6/   2592     0%
+Info: 	                 ALU:     718/  15552     4%
+Info: 	                 GND:       1/      1   100%
+Info: 	                 DFF:    1661/  15552    10%
+Info: 	           RAM16SDP4:       0/    648     0%
+Info: 	               BSRAM:       6/     46    13%
+Info: 	              ALU54D:       0/     24     0%
+Info: 	     MULTADDALU18X18:       0/     24     0%
+Info: 	        MULTALU18X18:       0/     24     0%
+Info: 	        MULTALU36X18:       0/     24     0%
+Info: 	           MULT36X36:       0/     12     0%
+Info: 	           MULT18X18:       0/     48     0%
+Info: 	             MULT9X9:       0/     96     0%
+Info: 	              PADD18:       0/     48     0%
+Info: 	               PADD9:       0/     96     0%
+Info: 	                 GSR:       1/      1   100%
+Info: 	                 OSC:       0/      1     0%
+Info: 	                rPLL:       2/      2   100%
+Info: 	             GW_JTAG:       0/      1     0%
+Info: 	                BUFG:       1/     24     4%
+Info: 	                DQCE:       0/     24     0%
+Info: 	                 DCS:       0/      8     0%
+Info: 	               DHCEN:       0/     24     0%
+Info: 	              CLKDIV:       1/      8    12%
+Info: 	             CLKDIV2:       0/     16     0%
+
+Info: Running custom HCLK placer...
+Info: Placed 0 cells based on constraints.
+Info: Creating initial analytic placement for 2630 cells, random placement wirelen = 153908.
+Info:     at initial placer iter 0, wirelen = 8943
+Info:     at initial placer iter 1, wirelen = 8075
+Info:     at initial placer iter 2, wirelen = 7804
+Info:     at initial placer iter 3, wirelen = 7868
+Info: Running main analytical placer, max placement attempts per cell = 3654456.
+Info:     at iteration #1, type ALL: wirelen solved = 7680, spread = 25105, legal = 38887; time = 0.10s
+Info:     at iteration #2, type ALL: wirelen solved = 8429, spread = 22261, legal = 33917; time = 0.08s
+Info:     at iteration #3, type ALL: wirelen solved = 8784, spread = 19282, legal = 29974; time = 0.07s
+Info:     at iteration #4, type ALL: wirelen solved = 9181, spread = 19464, legal = 28413; time = 0.07s
+Info:     at iteration #5, type ALL: wirelen solved = 9419, spread = 19229, legal = 28234; time = 0.07s
+Info:     at iteration #6, type ALL: wirelen solved = 9740, spread = 18987, legal = 25658; time = 0.08s
+Info:     at iteration #7, type ALL: wirelen solved = 10059, spread = 17742, legal = 24386; time = 0.08s
+Info:     at iteration #8, type ALL: wirelen solved = 10380, spread = 18470, legal = 24597; time = 0.08s
+Info:     at iteration #9, type ALL: wirelen solved = 10718, spread = 17404, legal = 24042; time = 0.07s
+Info:     at iteration #10, type ALL: wirelen solved = 10717, spread = 18339, legal = 23636; time = 0.09s
+Info:     at iteration #11, type ALL: wirelen solved = 11135, spread = 17958, legal = 24584; time = 0.11s
+Info:     at iteration #12, type ALL: wirelen solved = 11411, spread = 19183, legal = 25346; time = 0.11s
+Info:     at iteration #13, type ALL: wirelen solved = 11715, spread = 17205, legal = 24499; time = 0.16s
+Info:     at iteration #14, type ALL: wirelen solved = 11886, spread = 17824, legal = 22924; time = 0.09s
+Info:     at iteration #15, type ALL: wirelen solved = 11838, spread = 18294, legal = 24049; time = 0.11s
+Info:     at iteration #16, type ALL: wirelen solved = 12192, spread = 17573, legal = 24901; time = 0.24s
+Info:     at iteration #17, type ALL: wirelen solved = 12331, spread = 17948, legal = 24226; time = 0.12s
+Info:     at iteration #18, type ALL: wirelen solved = 12484, spread = 17600, legal = 25045; time = 0.24s
+Info:     at iteration #19, type ALL: wirelen solved = 13261, spread = 18647, legal = 24510; time = 0.19s
+Info: HeAP Placer Time: 2.48s
+Info:   of which solving equations: 0.54s
+Info:   of which spreading cells: 0.09s
+Info:   of which strict legalisation: 1.66s
+
+Info: Running simulated annealing placer for refinement.
+Info:   at iteration #1: temp = 0.000000, timing cost = 257, wirelen = 22924
+Info:   at iteration #5: temp = 0.000000, timing cost = 173, wirelen = 20371
+Info:   at iteration #10: temp = 0.000000, timing cost = 152, wirelen = 19393
+Info:   at iteration #15: temp = 0.000000, timing cost = 184, wirelen = 18973
+Info:   at iteration #20: temp = 0.000000, timing cost = 175, wirelen = 18848
+Info:   at iteration #23: temp = 0.000000, timing cost = 178, wirelen = 18768 
+Info: SA placement time 2.01s
+
+Info: Max frequency for clock 'led.clk27': 165.34 MHz (PASS at 12.00 MHz)
+Info: Max frequency for clock       'clk': 138.83 MHz (PASS at 81.00 MHz)
+Info: Max frequency for clock 'core.pclk': 163.08 MHz (PASS at 108.00 MHz)
+
+Info: Max delay posedge clk       -> posedge core.pclk: 1.17 ns
+Info: Max delay posedge clk       -> posedge led.clk27: 1.17 ns
+Info: Max delay posedge core.pclk -> posedge clk      : 3.92 ns
+Info: Max delay posedge led.clk27 -> posedge core.pclk: 0.37 ns
+
+Info: Slack histogram:
+Info:  legend: times are in ps
+Info:          * represents 25 endpoint(s)
+Info:          + represents [1,25) endpoint(s)
+Info: [  3127,   7125) |*****************************+
+Info: [  7125,  11123) |************************************************************ 
+Info: [ 11123,  15121) |*****************+
+Info: [ 15121,  19119) | 
+Info: [ 19119,  23117) | 
+Info: [ 23117,  27115) | 
+Info: [ 27115,  31113) | 
+Info: [ 31113,  35111) | 
+Info: [ 35111,  39109) | 
+Info: [ 39109,  43107) | 
+Info: [ 43107,  47105) | 
+Info: [ 47105,  51103) | 
+Info: [ 51103,  55101) | 
+Info: [ 55101,  59099) | 
+Info: [ 59099,  63097) | 
+Info: [ 63097,  67095) | 
+Info: [ 67095,  71093) | 
+Info: [ 71093,  75091) | 
+Info: [ 75091,  79089) |+
+Info: [ 79089,  83087) |*********+
+Info: Checksum: 0xb9e9dcc4
+Info: Routing globals...
+Info:     'led.clk27' net was routed.
+Info:     'fclk' net was routed using global resources only.
+Info:     'clk' net was routed using global resources only.
+Info:     'core.pclk' net was routed using global resources only.
+Info:     'core.mem.dq_oe_DFFR_Q_RESET_LUT2_I1_F[0]' is routed using segments.
+Info:     'core.mem.rd_pipe_b[4]' is routed using segments.
+Info:     'core.mem.dq_oe_LUT1_I0_F' is routed using segments.
+Info:     'core.bus.fd_oe_LUT1_I0_F' is routed using segments.
+Info:     'core.bus.dac_req_LUT3_I0_I2_LUT4_I3_F[3]' is routed using segments.
+Info:     'core.dac.ol_1[1]' is routed using segments.
+Info:     'core.dac.ol_1[0]' is routed using segments.
+Info:     'core.bus.dac_req_DFFR_Q_D_MUX2_LUT5_O_S0_LUT4_I3_F[1]' is routed using segments.
+Info:     'tx.e2.de_r_LUT1_I0_F' is routed using segments.
+Info:     'core.dac.de_2' is routed using segments.
+Info:     'core.bus.dac_rdata_DFFE_Q_2_D_LUT4_F_I3_LUT4_F_1_I3_LUT4_F_1_I3[1]' is routed using segments.
+Info:     'core.vid.win_h_DFFRE_Q_D[3]' is routed using segments.
+Info:     'm_s2_LUT4_I1_F[1]' is routed using segments.
+Info:     'core.dac.cmd_s2[6]' is routed using segments.
+Info:     'lock_tmds_LUT1_I0_F_DFFP_PRESET_Q_DFFP_D_Q_DFFP_D_Q_DFFP_D_Q[1]' is routed using segments.
+Info:     'core.O_sdram_addr_DFFRE_Q_1_D_LUT3_F_I2_LUT4_F_I3[2]' is routed using segments.
+Info:     'core.dac.addr[1]' is routed using segments.
+Info:     'core.fill_on_DFFS_Q_D_LUT3_F_I2_LUT4_F_I3[0]' is routed using segments.
+
+Info: Routing..
+Info: Setting up routing queue.
+Info: Routing 12224 arcs.
+Info:            |   (re-)routed arcs  |   delta    | remaining|       time spent     |
+Info:    IterCnt |  w/ripup   wo/ripup |  w/r  wo/r |      arcs| batch(sec) total(sec)|
+Info:       1000 |       36        963 |   36   963 |     11270|       0.33       0.33|
+Info:       2000 |       83       1916 |   47   953 |     10325|       0.27       0.59|
+Info:       3000 |      190       2809 |  107   893 |      9518|       0.28       0.87|
+Info:       4000 |      348       3651 |  158   842 |      8804|       0.26       1.13|
+Info:       5000 |      457       4542 |  109   891 |      8001|       0.26       1.40|
+Info:       6000 |      521       5262 |   64   720 |      7098|       0.20       1.60|
+Info:       7000 |      619       6046 |   98   784 |      6253|       0.24       1.84|
+Info:       8000 |      737       6788 |  118   742 |      5413|       0.28       2.13|
+Info:       9000 |      827       7489 |   90   701 |      4523|       0.20       2.33|
+Info:      10000 |      913       8179 |   86   690 |      3638|       0.22       2.55|
+Info:      11000 |      978       8941 |   65   762 |      2734|       0.17       2.72|
+Info:      12000 |     1033       9870 |   55   929 |      1802|       0.16       2.88|
+Info:      13000 |     1052      10753 |   19   883 |       833|       0.15       3.03|
+Info:      13863 |     1080      11491 |   28   738 |         0|       0.17       3.20|
+Info: Routing complete.
+Info: Router1 time 3.20s
+Info: Checksum: 0xd54a4f06
+
+Info: Critical path report for clock 'led.clk27' (posedge -> posedge):
+Info:       type curr  total name
+Info:   clk-to-q  0.23  0.23 Source unstable_DFF_Q_10.Q
+Info:    routing  0.67  0.90 Net unstable[5] (4,4) -> (1,3)
+Info:                          Sink led.sh_DFFE_Q_2_D_LUT4_F_I3_LUT3_F_I2_LUT4_F_2_I3_LUT4_F_1.I1
+Info:                          Defined in:
+Info:                               rtl/top.v:121.16-121.24
+Info:      logic  0.57  1.47 Source led.sh_DFFE_Q_2_D_LUT4_F_I3_LUT3_F_I2_LUT4_F_2_I3_LUT4_F_1.F
+Info:    routing  0.42  1.89 Net led.sh_DFFE_Q_2_D_LUT4_F_I3_LUT3_F_I2_LUT4_F_2_I3[1] (1,3) -> (2,2)
+Info:                          Sink led.sh_DFFE_Q_2_D_LUT4_F_I3_LUT3_F_I2_LUT4_F_2.I1
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.57  2.46 Source led.sh_DFFE_Q_2_D_LUT4_F_I3_LUT3_F_I2_LUT4_F_2.F
+Info:    routing  0.25  2.70 Net led.sh_DFFE_Q_2_D_LUT4_F_I3_LUT3_F_I2[2] (2,2) -> (3,2)
+Info:                          Sink led.sh_DFFE_Q_2_D_LUT4_F_I3_LUT3_F.I2
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.46  3.16 Source led.sh_DFFE_Q_2_D_LUT4_F_I3_LUT3_F.F
+Info:    routing  0.52  3.69 Net pll_tmds_RESET_LUT3_I2_F[2] (3,2) -> (7,2)
+Info:                          Sink pll_tmds_RESET_LUT2_I1_F_LUT3_F.I2
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.46  4.15 Source pll_tmds_RESET_LUT2_I1_F_LUT3_F.F
+Info:    routing  0.25  4.40 Net pll_tmds_RESET_LUT2_I1_F[1] (7,2) -> (7,4)
+Info:                          Sink pll_tmds_RESET_LUT2_I1_F_LUT2_I1.I1
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.57  4.97 Source pll_tmds_RESET_LUT2_I1_F_LUT2_I1.F
+Info:    routing  0.01  4.98 Net pll_tmds_RESET_LUT2_I1_F_LUT2_I1_F[2] (7,4) -> (7,4)
+Info:                          Sink led.sh_DFFE_Q_D_LUT3_F.I2
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.46  5.44 Source led.sh_DFFE_Q_D_LUT3_F.F
+Info:    routing  0.00  5.44 Net led.sh_DFFE_Q_D (7,4) -> (7,4)
+Info:                          Sink led.sh_DFFE_Q.D
+Info:      setup  0.04  5.48 Source led.sh_DFFE_Q.D
+Info: 3.36 ns logic, 2.12 ns routing
+
+Info: Critical path report for clock 'clk' (posedge -> posedge):
+Info:       type curr  total name
+Info:   clk-to-q  0.23  0.23 Source core.bus.dac_req_DFFR_Q.Q
+Info:    routing  1.19  1.42 Net core.bus.dac_req (4,16) -> (15,12)
+Info:                          Sink core.dac.rd_pend_LUT2_I1.I0
+Info:                          Defined in:
+Info:                               rtl/bt458.v:26.24-26.27
+Info:      logic  0.55  1.97 Source core.dac.rd_pend_LUT2_I1.F
+Info:    routing  0.19  2.16 Net core.dac.rd_pend_LUT2_I1_F[3] (15,12) -> (15,12)
+Info:                          Sink core.dac.rd_pend_LUT2_I1_F_LUT4_I3.I3
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.37  2.53 Source core.dac.rd_pend_LUT2_I1_F_LUT4_I3.F
+Info:    routing  0.64  3.17 Net core.dac.rd_pend_LUT2_I1_F_LUT4_I3_F[3] (15,12) -> (17,10)
+Info:                          Sink core.dac.rd_pend_LUT2_I1_F_LUT4_I3_F_LUT4_I3.I3
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.37  3.54 Source core.dac.rd_pend_LUT2_I1_F_LUT4_I3_F_LUT4_I3.F
+Info:    routing  0.49  4.03 Net core.dac.rd_pend_LUT2_I1_F_LUT4_I3_F_LUT4_I3_F[1] (17,10) -> (20,10)
+Info:                          Sink core.dac.rd_pend_LUT2_I1_F_LUT4_I3_F_LUT4_I3_F_LUT2_I1.I1
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.57  4.60 Source core.dac.rd_pend_LUT2_I1_F_LUT4_I3_F_LUT4_I3_F_LUT2_I1.F
+Info:    routing  0.70  5.30 Net core.dac.rd_pend_LUT2_I1_F_LUT4_I3_F_LUT4_I3_F_LUT2_I1_F[1] (20,10) -> (18,8)
+Info:                          Sink core.dac.ovl[1]_DFFE_Q_D_LUT2_F_I1_LUT3_F.I2
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.46  5.76 Source core.dac.ovl[1]_DFFE_Q_D_LUT2_F_I1_LUT3_F.F
+Info:    routing  0.20  5.96 Net core.dac.ovl[1]_DFFE_Q_D_LUT2_F_I1[1] (18,8) -> (18,8)
+Info:                          Sink core.dac.ovl[1]_DFFE_Q_CE_LUT2_F.I1
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.57  6.53 Source core.dac.ovl[1]_DFFE_Q_CE_LUT2_F.F
+Info:    routing  0.69  7.22 Net core.dac.ovl[1]_DFFE_Q_CE (18,8) -> (21,7)
+Info:                          Sink core.dac.ovl[1]_DFFE_Q_2.CE
+Info:      setup  0.04  7.25 Source core.dac.ovl[1]_DFFE_Q_2.CE
+Info: 3.15 ns logic, 4.10 ns routing
+
+Info: Critical path report for clock 'core.pclk' (posedge -> posedge):
+Info:       type curr  total name
+Info:   clk-to-q  0.23  0.23 Source b_DFFR_Q_7.Q
+Info:    routing  0.50  0.73 Net b[0] (16,33) -> (16,32)
+Info:                          Sink tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O_I1_MUX2_LUT5_O_I0_LUT4_F.I0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.55  1.28 Source tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O_I1_MUX2_LUT5_O_I0_LUT4_F.F
+Info:    routing  0.00  1.28 Net tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O_I1_MUX2_LUT5_O_I0 (16,32) -> (16,32)
+Info:                          Sink tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O_I1_MUX2_LUT5_O.I0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:164.41-164.66
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:159.41-159.66
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:151.9-151.11
+Info:      logic  0.10  1.39 Source tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O_I1_MUX2_LUT5_O.O
+Info:    routing  0.00  1.39 Net tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O_I1 (16,32) -> (16,32)
+Info:                          Sink tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O.I1
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:164.41-164.66
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:157.13-157.15
+Info:      logic  0.10  1.49 Source tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O.O
+Info:    routing  0.00  1.49 Net tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O_I0 (16,32) -> (16,32)
+Info:                          Sink tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O.I0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:163.9-163.11
+Info:      logic  0.10  1.60 Source tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0_MUX2_LUT7_O.O
+Info:    routing  0.58  2.17 Net tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_I0 (16,32) -> (16,35)
+Info:                          Sink tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2.I0
+Info:      logic  0.55  2.72 Source tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2.COUT
+Info:    routing  0.00  2.72 Net tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_2_COUT (16,35) -> (16,35)
+Info:                          Sink tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_1.CIN
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/arith_map.v:57.7-63.5
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_sim.v:1103.25-1103.29
+Info:      logic  0.47  3.19 Source tx.e0.qm_r_DFF_Q_D_LUT4_F_I3_ALU_SUM_1.SUM
+Info:    routing  0.42  3.61 Net tx.e0.qm_r_DFF_Q_D_LUT4_F_I3[5] (16,35) -> (16,34)
+Info:                          Sink tx.e0.n1_DFF_Q_1_D_ALU_SUM_I1_MUX2_LUT8_O_I1_MUX2_LUT7_O_I1_MUX2_LUT6_O_S0_MUX2_LUT7_O_I0_MUX2_LUT6_O.S0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.27  3.88 Source tx.e0.n1_DFF_Q_1_D_ALU_SUM_I1_MUX2_LUT8_O_I1_MUX2_LUT7_O_I1_MUX2_LUT6_O_S0_MUX2_LUT7_O_I0_MUX2_LUT6_O.O
+Info:    routing  0.00  3.88 Net tx.e0.n1_DFF_Q_1_D_ALU_SUM_I1_MUX2_LUT8_O_I1_MUX2_LUT7_O_I1_MUX2_LUT6_O_S0_MUX2_LUT7_O_I0 (16,34) -> (16,34)
+Info:                          Sink tx.e0.n1_DFF_Q_1_D_ALU_SUM_I1_MUX2_LUT8_O_I1_MUX2_LUT7_O_I1_MUX2_LUT6_O_S0_MUX2_LUT7_O.I0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:163.9-163.11
+Info:      logic  0.10  3.98 Source tx.e0.n1_DFF_Q_1_D_ALU_SUM_I1_MUX2_LUT8_O_I1_MUX2_LUT7_O_I1_MUX2_LUT6_O_S0_MUX2_LUT7_O.O
+Info:    routing  0.60  4.58 Net tx.e0.n1_DFF_Q_1_D_ALU_SUM_I1_MUX2_LUT8_O_I1_MUX2_LUT7_O_I1_MUX2_LUT6_O_S0[5] (16,34) -> (15,35)
+Info:                          Sink tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0_MUX2_LUT8_O_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O.S0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.27  4.85 Source tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0_MUX2_LUT8_O_I0_MUX2_LUT7_O_I0_MUX2_LUT6_O.O
+Info:    routing  0.00  4.85 Net tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0_MUX2_LUT8_O_I0_MUX2_LUT7_O_I0 (15,35) -> (15,35)
+Info:                          Sink tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0_MUX2_LUT8_O_I0_MUX2_LUT7_O.I0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:170.42-170.67
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:163.9-163.11
+Info:      logic  0.10  4.95 Source tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0_MUX2_LUT8_O_I0_MUX2_LUT7_O.O
+Info:    routing  0.00  4.95 Net tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0_MUX2_LUT8_O_I0 (15,35) -> (14,35)
+Info:                          Sink tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0_MUX2_LUT8_O.I0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:169.9-169.11
+Info:      logic  0.10  5.06 Source tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0_MUX2_LUT8_O.O
+Info:    routing  0.70  5.76 Net tx.e0.diff_DFF_Q_1_D_ALU_SUM_I0 (14,35) -> (19,34)
+Info:                          Sink tx.e0.diff_DFF_Q_1_D_ALU_SUM.I0
+Info:      logic  0.55  6.31 Source tx.e0.diff_DFF_Q_1_D_ALU_SUM.COUT
+Info:    routing  0.00  6.31 Net tx.e0.diff_DFF_Q_1_D_ALU_SUM_COUT (19,34) -> (19,34)
+Info:                          Sink tx.e0.n1_DFF_Q_1_D_ALU_SUM.CIN
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/arith_map.v:57.7-63.5
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_sim.v:1103.25-1103.29
+Info:      logic  0.04  6.34 Source tx.e0.n1_DFF_Q_1_D_ALU_SUM.COUT
+Info:    routing  0.00  6.34 Net tx.e0.n1_DFF_Q_1_D_ALU_SUM_COUT (19,34) -> (19,34)
+Info:                          Sink tx.e0.n1_DFF_Q_D_ALU_SUM.CIN
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/arith_map.v:57.7-63.5
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_sim.v:1103.25-1103.29
+Info:      logic  0.47  6.81 Source tx.e0.n1_DFF_Q_D_ALU_SUM.SUM
+Info:    routing  0.00  6.81 Net tx.e0.n1_DFF_Q_D (19,34) -> (19,34)
+Info:                          Sink tx.e0.n1_DFF_Q.D
+Info:      setup  0.04  6.85 Source tx.e0.n1_DFF_Q.D
+Info: 4.05 ns logic, 2.80 ns routing
+
+Info: Critical path report for cross-domain path 'posedge clk' -> 'posedge core.pclk':
+Info:       type curr  total name
+Info:   clk-to-q  0.23  0.23 Source core.dac.ovl[1]_DFFE_Q_23.Q
+Info:    routing  1.00  1.24 Net core.dac.ovl[1][23] (20,8) -> (25,12)
+Info:                          Sink core.dac.ovl_s1_DFF_Q_48_passthrough_lut$.I3
+Info:      logic  0.37  1.61 Source core.dac.ovl_s1_DFF_Q_48_passthrough_lut$.F
+Info:    routing  0.00  1.61 Net core.dac.ovl_s1_DFF_Q_48$conn$D (25,12) -> (25,12)
+Info:                          Sink core.dac.ovl_s1_DFF_Q_48.D
+Info:      setup  0.04  1.64 Source core.dac.ovl_s1_DFF_Q_48.D
+Info: 0.64 ns logic, 1.01 ns routing
+
+Info: Critical path report for cross-domain path 'posedge clk' -> 'posedge led.clk27':
+Info:       type curr  total name
+Info:   clk-to-q  0.23  0.23 Source core.mem.ready_DFFRE_Q.Q
+Info:    routing  0.94  1.18 Net core.sdram_ready (7,8) -> (2,4)
+Info:                          Sink rdy_s_DFF_Q_passthrough_lut$.I3
+Info:                          Defined in:
+Info:                               rtl/cg4_core.v:32.24-32.35
+Info:      logic  0.37  1.55 Source rdy_s_DFF_Q_passthrough_lut$.F
+Info:    routing  0.00  1.55 Net rdy_s_DFF_Q$conn$D (2,4) -> (2,4)
+Info:                          Sink rdy_s_DFF_Q.D
+Info:      setup  0.04  1.59 Source rdy_s_DFF_Q.D
+Info: 0.64 ns logic, 0.95 ns routing
+
+Info: Critical path report for cross-domain path 'posedge core.pclk' -> 'posedge clk':
+Info:       type curr  total name
+Info:   clk-to-q  0.23  0.23 Source core.vid.req_line_DFFRE_Q_6.Q
+Info:    routing  0.74  0.97 Net core.vid.req_line[6] (14,6) -> (9,6)
+Info:                          Sink core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.I0
+Info:                          Defined in:
+Info:                               rtl/video.v:157.16-157.24
+Info:      logic  0.55  1.52 Source core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.COUT
+Info:    routing  0.00  1.52 Net core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM_COUT (9,6) -> (9,6)
+Info:                          Sink core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.CIN
+Info:                          Defined in:
+Info:                               rtl/video.v:276.25-276.60
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/arith_map.v:57.7-63.5
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_sim.v:1103.25-1103.29
+Info:      logic  0.04  1.55 Source core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.COUT
+Info:    routing  0.00  1.55 Net core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM_COUT (9,6) -> (10,6)
+Info:                          Sink core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.CIN
+Info:                          Defined in:
+Info:                               rtl/video.v:276.25-276.60
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/arith_map.v:57.7-63.5
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_sim.v:1103.25-1103.29
+Info:      logic  0.04  1.59 Source core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.COUT
+Info:    routing  0.00  1.59 Net core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM_COUT (10,6) -> (10,6)
+Info:                          Sink core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.CIN
+Info:                          Defined in:
+Info:                               rtl/video.v:276.25-276.60
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/arith_map.v:57.7-63.5
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_sim.v:1103.25-1103.29
+Info:      logic  0.04  1.62 Source core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.COUT
+Info:    routing  0.00  1.62 Net core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM_COUT (10,6) -> (10,6)
+Info:                          Sink core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.CIN
+Info:                          Defined in:
+Info:                               rtl/video.v:276.25-276.60
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/arith_map.v:57.7-63.5
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_sim.v:1103.25-1103.29
+Info:      logic  0.04  1.66 Source core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.COUT
+Info:    routing  0.00  1.66 Net core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM_COUT (10,6) -> (10,6)
+Info:                          Sink core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.CIN
+Info:                          Defined in:
+Info:                               rtl/video.v:276.25-276.60
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/arith_map.v:57.7-63.5
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_sim.v:1103.25-1103.29
+Info:      logic  0.47  2.13 Source core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM_ALU_SUM.SUM
+Info:    routing  0.19  2.32 Net core.vid.addr_DFFRE_Q_4_D_LUT3_F_I1_ALU_SUM_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_COUT_ALU_CIN_SUM[1] (10,6) -> (11,6)
+Info:                          Sink core.vid.addr_DFFE_Q_11_D_MUX2_LUT5_O_I0_LUT3_F.I1
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:130.20-130.21
+Info:      logic  0.57  2.88 Source core.vid.addr_DFFE_Q_11_D_MUX2_LUT5_O_I0_LUT3_F.F
+Info:    routing  0.00  2.88 Net core.vid.addr_DFFE_Q_11_D_MUX2_LUT5_O_I0 (11,6) -> (11,6)
+Info:                          Sink core.vid.addr_DFFE_Q_11_D_MUX2_LUT5_O.I0
+Info:                          Defined in:
+Info:                               /Users/dmoisa/Documents/oss-cad-suite/libexec/../share/yosys/gowin/cells_map.v:151.9-151.11
+Info:      logic  0.10  2.99 Source core.vid.addr_DFFE_Q_11_D_MUX2_LUT5_O.O
+Info:    routing  1.21  4.20 Net core.vid.addr_DFFE_Q_11_D (11,6) -> (17,12)
+Info:                          Sink core.vid.addr_DFFE_Q_11_passthrough_lut$.I3
+Info:      logic  0.37  4.57 Source core.vid.addr_DFFE_Q_11_passthrough_lut$.F
+Info:    routing  0.00  4.57 Net core.vid.addr_DFFE_Q_11$conn$D (17,12) -> (17,12)
+Info:                          Sink core.vid.addr_DFFE_Q_11.D
+Info:      setup  0.04  4.61 Source core.vid.addr_DFFE_Q_11.D
+Info: 2.47 ns logic, 2.14 ns routing
+
+Info: Critical path report for cross-domain path 'posedge led.clk27' -> 'posedge core.pclk':
+Info:       type curr  total name
+Info:   clk-to-q  0.23  0.23 Source mode27_DFFSE_Q_1.Q
+Info:    routing  0.19  0.42 Net mode27[1] (10,10) -> (10,10)
+Info:                          Sink mode_p1_DFF_Q_1_passthrough_lut$.I3
+Info:                          Defined in:
+Info:                               rtl/top.v:56.60-56.66
+Info:      logic  0.37  0.79 Source mode_p1_DFF_Q_1_passthrough_lut$.F
+Info:    routing  0.00  0.80 Net mode_p1_DFF_Q_1$conn$D (10,10) -> (10,10)
+Info:                          Sink mode_p1_DFF_Q_1.D
+Info:      setup  0.04  0.83 Source mode_p1_DFF_Q_1.D
+Info: 0.64 ns logic, 0.19 ns routing
+
+Info: Max frequency for clock 'led.clk27': 182.58 MHz (PASS at 12.00 MHz)
+Info: Max frequency for clock       'clk': 137.89 MHz (PASS at 81.00 MHz)
+Info: Max frequency for clock 'core.pclk': 146.01 MHz (PASS at 108.00 MHz)
+
+Info: Max delay posedge clk       -> posedge core.pclk: 1.64 ns
+Info: Max delay posedge clk       -> posedge led.clk27: 1.59 ns
+Info: Max delay posedge core.pclk -> posedge clk      : 4.61 ns
+Info: Max delay posedge led.clk27 -> posedge core.pclk: 0.83 ns
+
+Info: Slack histogram:
+Info:  legend: times are in ps
+Info:          * represents 23 endpoint(s)
+Info:          + represents [1,23) endpoint(s)
+Info: [  2410,   6417) |***********************+
+Info: [  6417,  10424) |************************************************************ 
+Info: [ 10424,  14431) |****************************+
+Info: [ 14431,  18438) | 
+Info: [ 18438,  22445) | 
+Info: [ 22445,  26452) | 
+Info: [ 26452,  30459) | 
+Info: [ 30459,  34466) | 
+Info: [ 34466,  38473) | 
+Info: [ 38473,  42480) | 
+Info: [ 42480,  46487) | 
+Info: [ 46487,  50494) | 
+Info: [ 50494,  54501) | 
+Info: [ 54501,  58508) | 
+Info: [ 58508,  62515) | 
+Info: [ 62515,  66522) | 
+Info: [ 66522,  70529) | 
+Info: [ 70529,  74536) | 
+Info: [ 74536,  78543) |*+
+Info: [ 78543,  82550) |*********+
+
+Info: Program finished normally.

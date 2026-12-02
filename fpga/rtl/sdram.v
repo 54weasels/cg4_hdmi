@@ -1,0 +1,183 @@
+`timescale 1ns/1ps
+// sdram.v - controller for the GW2AR-18's in-package 64 Mbit SDR SDRAM (2M x 32, 4 banks,
+// 2048 rows x 256 columns).
+//
+// The SDRAM clock is the controller clock, same phase, driven out through an ODDR. A command
+// registered at edge t is sampled by the SDRAM at edge t+1. With CL=2, read data is valid at
+// the FPGA at edge t+4 (RD_LAT). For 81 MHz that leaves about 6 ns setup and 2.5 ns hold.
+// Bench-check RD_LAT if the clock changes.
+//
+// Mode register: burst length 1, CL 2. A burst is a READ every clock within one open row,
+// the last one with auto-precharge.
+//
+// Ports, one transfer at a time. Priority: refresh > A > B.
+//   A: single 32-bit word with byte enables (host accesses from p4_bus)
+//   B: read burst of 1..32 words that must not cross a 256-word row (video line fetch)
+// Word address w[18:0]: column = w[7:0], bank = w[9:8], row = w[18:10].
+`default_nettype none
+module sdram #(
+    parameter CLK_MHZ = 81,
+    parameter RD_LAT  = 4,
+    parameter T_RCD   = 2,               // ACT -> READ/WRITE, clocks
+    parameter T_RP    = 2,               // precharge -> next ACT
+    parameter T_RC    = 6,               // ACT -> ACT
+    parameter T_WR    = 2,               // last write -> precharge
+    parameter T_RFC   = 7,               // REFRESH -> next command
+    parameter REFI    = 7 * CLK_MHZ      // 7 us between refreshes (spec: 4096 per 64 ms)
+) (
+    input  wire        clk,
+    input  wire        rst,
+    output reg         ready,            // initialisation done
+
+    input  wire        a_req,            // one-cycle strobe; held fields until a_ack
+    input  wire        a_we,
+    input  wire [18:0] a_addr,
+    input  wire [31:0] a_wdata,
+    input  wire [3:0]  a_be,             // be[3] = bits 31..24
+    output reg         a_ack,
+    output reg  [31:0] a_rdata,
+
+    input  wire        b_req,            // level: request pending, sampled when idle
+    input  wire [18:0] b_addr,
+    input  wire [5:0]  b_len,            // 1..32
+    output reg         b_start,          // request accepted (fetcher may present the next one)
+    output reg         b_valid,          // one per word, in order
+    output reg  [31:0] b_rdata,
+
+    // SDRAM pins (named as apicula/nextpnr expect for GW2AR-18C)
+    output wire        O_sdram_clk,
+    output reg         O_sdram_cke,
+    output reg         O_sdram_cs_n,
+    output reg         O_sdram_ras_n,
+    output reg         O_sdram_cas_n,
+    output reg         O_sdram_wen_n,
+    output reg  [3:0]  O_sdram_dqm,
+    output reg  [10:0] O_sdram_addr,
+    output reg  [1:0]  O_sdram_ba,
+    inout  wire [31:0] IO_sdram_dq
+);
+    // ------------------------------------------------------------ clock out
+`ifdef SIM
+    assign O_sdram_clk = clk;
+`else
+    ODDR oddr_clk (.D0(1'b1), .D1(1'b0), .TX(1'b0), .CLK(clk), .Q0(O_sdram_clk), .Q1());
+`endif
+
+    // ------------------------------------------------------------ DQ
+    reg [31:0] dq_out;
+    reg        dq_oe;
+    reg [31:0] dq_in;
+    assign IO_sdram_dq = dq_oe ? dq_out : 32'hzzzzzzzz;
+    always @(posedge clk) dq_in <= IO_sdram_dq;
+
+    // command encoding {ras, cas, we}
+    localparam C_NOP = 3'b111, C_ACT = 3'b011, C_RD = 3'b101, C_WR = 3'b100,
+               C_PRE = 3'b010, C_REF = 3'b001, C_MRS = 3'b000;
+    task cmd(input [2:0] c); {O_sdram_ras_n, O_sdram_cas_n, O_sdram_wen_n} <= c; endtask
+
+    // ------------------------------------------------------------ state
+    localparam S_INIT = 0, S_INIT_PRE = 1, S_INIT_REF = 2, S_INIT_MRS = 3, S_IDLE = 4,
+               S_REF = 5, S_A_ACT = 6, S_A_RW = 7, S_B_ACT = 8, S_B_RD = 9, S_TAIL = 10;
+    reg [3:0]  st;
+    reg [15:0] t;                        // generic wait counter
+    reg [3:0]  init_refs;
+    reg [15:0] refi_cnt;
+    reg        ref_due;
+    reg [3:0]  rc_cnt;                   // clocks since last ACT
+    reg [18:0] cur;                      // current word address
+    reg [5:0]  left;
+    reg [RD_LAT:0] rd_pipe_a, rd_pipe_b;    // +1: dq_in is itself a register
+    reg        a_pend, a_pend_we;        // request latched until served
+
+    always @(posedge clk) begin
+        if (rst) refi_cnt <= 0;
+        else if (refi_cnt == REFI - 1) refi_cnt <= 0;
+        else refi_cnt <= refi_cnt + 1'b1;
+    end
+
+    always @(posedge clk) begin
+        a_ack   <= 1'b0;
+        b_valid <= 1'b0;
+        b_start <= 1'b0;
+        cmd(C_NOP);
+        dq_oe   <= 1'b0;
+        if (rc_cnt != 4'hF) rc_cnt <= rc_cnt + 1'b1;
+        if (t != 0) t <= t - 1'b1;
+        if (refi_cnt == REFI - 1) ref_due <= 1'b1;
+        if (a_req) begin a_pend <= 1'b1; a_pend_we <= a_we; end
+
+        // read data capture
+        rd_pipe_a <= {rd_pipe_a[RD_LAT-1:0], 1'b0};
+        rd_pipe_b <= {rd_pipe_b[RD_LAT-1:0], 1'b0};
+        if (rd_pipe_a[RD_LAT]) begin a_rdata <= dq_in; a_ack <= 1'b1; end
+        if (rd_pipe_b[RD_LAT]) begin b_rdata <= dq_in; b_valid <= 1'b1; end
+
+        if (rst) begin
+            st <= S_INIT; t <= 200 * CLK_MHZ; ready <= 1'b0;
+            O_sdram_cke <= 1'b0; O_sdram_cs_n <= 1'b1; O_sdram_dqm <= 4'hF;
+            O_sdram_addr <= 0; O_sdram_ba <= 0;
+            ref_due <= 1'b0; rc_cnt <= 4'hF; a_pend <= 1'b0;
+            rd_pipe_a <= 0; rd_pipe_b <= 0;
+        end else case (st)
+            // power-up: 200 us with CKE high, PRECHARGE ALL, 8 x REFRESH, MODE
+            S_INIT: begin
+                O_sdram_cke <= 1'b1; O_sdram_cs_n <= 1'b0;
+                if (t == 0) begin
+                    cmd(C_PRE); O_sdram_addr[10] <= 1'b1;
+                    t <= T_RP; st <= S_INIT_PRE; init_refs <= 0;
+                end
+            end
+            S_INIT_PRE: if (t == 0) begin cmd(C_REF); t <= T_RFC; st <= S_INIT_REF; end
+            S_INIT_REF: if (t == 0) begin
+                if (init_refs == 7) begin
+                    cmd(C_MRS); O_sdram_ba <= 2'b00;
+                    O_sdram_addr <= 11'h020;                   // BL1, sequential, CL2
+                    t <= 3; st <= S_INIT_MRS;
+                end else begin
+                    cmd(C_REF); t <= T_RFC; init_refs <= init_refs + 1'b1;
+                end
+            end
+            S_INIT_MRS: if (t == 0) begin ready <= 1'b1; st <= S_IDLE; end
+
+            S_IDLE: if (rc_cnt >= T_RC - 1) begin
+                if (ref_due) begin
+                    cmd(C_REF); ref_due <= 1'b0; t <= T_RFC; st <= S_TAIL;
+                end else if (a_pend || a_req) begin
+                    cur <= a_addr;
+                    cmd(C_ACT); O_sdram_ba <= a_addr[9:8]; O_sdram_addr <= {2'b00, a_addr[18:10]};
+                    rc_cnt <= 0; t <= T_RCD - 1; st <= S_A_RW;
+                end else if (b_req) begin
+                    cur <= b_addr; left <= b_len; b_start <= 1'b1;
+                    cmd(C_ACT); O_sdram_ba <= b_addr[9:8]; O_sdram_addr <= {2'b00, b_addr[18:10]};
+                    rc_cnt <= 0; t <= T_RCD - 1; st <= S_B_RD;
+                end
+            end
+            S_A_RW: if (t == 0) begin
+                O_sdram_addr <= {1'b1, 2'b00, cur[7:0]};       // A10 = auto-precharge
+                a_pend <= 1'b0;
+                if (a_pend_we) begin
+                    cmd(C_WR); dq_oe <= 1'b1; dq_out <= a_wdata; O_sdram_dqm <= ~a_be;
+                    a_ack <= 1'b1;
+                    t <= T_WR + T_RP;
+                end else begin
+                    cmd(C_RD); O_sdram_dqm <= 4'h0;
+                    rd_pipe_a[0] <= 1'b1;
+                    t <= RD_LAT + 1 + T_RP;
+                end
+                st <= S_TAIL;
+            end
+            S_B_RD: if (t == 0) begin
+                O_sdram_dqm <= 4'h0;
+                cmd(C_RD);
+                O_sdram_addr <= {left == 6'd1, 2'b00, cur[7:0]};   // A10 on the last word
+                rd_pipe_b[0] <= 1'b1;
+                cur  <= cur + 1'b1;
+                left <= left - 1'b1;
+                if (left == 1) begin t <= RD_LAT + 1 + T_RP; st <= S_TAIL; end
+            end
+            S_TAIL: if (t == 0) begin O_sdram_dqm <= 4'hF; st <= S_IDLE; end
+            default: st <= S_IDLE;
+        endcase
+    end
+endmodule
+`default_nettype wire

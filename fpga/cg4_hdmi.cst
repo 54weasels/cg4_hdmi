@@ -1,0 +1,73 @@
+// CG4-HDMI pin constraints, Tang Nano 20K (GW2AR-LV18QN88C8/I7)
+// Carrier pins from tools/design.py (FPGA_PIN_NET); HDMI/clock from Sipeed's example hdmi.cst.
+// The in-package SDRAM (O_sdram_*, IO_sdram_dq) is placed by name, no IO_LOC needed.
+
+IO_LOC "clk27" 4;
+IO_PORT "clk27" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// internal 16-bit bus FD[15:0]
+IO_LOC "fd[0]" 73;
+IO_LOC "fd[1]" 74;
+IO_LOC "fd[2]" 75;
+IO_LOC "fd[3]" 85;
+IO_LOC "fd[4]" 77;
+IO_LOC "fd[5]" 27;
+IO_LOC "fd[6]" 28;
+IO_LOC "fd[7]" 25;
+IO_LOC "fd[8]" 26;
+IO_LOC "fd[9]" 29;
+IO_LOC "fd[10]" 30;
+IO_LOC "fd[11]" 31;
+IO_LOC "fd[12]" 76;
+IO_LOC "fd[13]" 80;
+IO_LOC "fd[14]" 42;
+IO_LOC "fd[15]" 41;
+// pull-ups: a bare module (no carrier) then reads as an idle bus with CS3- high
+IO_PORT "fd[0]" PULL_MODE=UP;
+IO_PORT "fd[1]" PULL_MODE=UP;
+IO_PORT "fd[2]" PULL_MODE=UP;
+IO_PORT "fd[3]" PULL_MODE=UP;
+IO_PORT "fd[4]" PULL_MODE=UP;
+IO_PORT "fd[5]" PULL_MODE=UP;
+IO_PORT "fd[6]" PULL_MODE=UP;
+IO_PORT "fd[7]" PULL_MODE=UP;
+IO_PORT "fd[8]" PULL_MODE=UP;
+IO_PORT "fd[9]" PULL_MODE=UP;
+IO_PORT "fd[10]" PULL_MODE=UP;
+IO_PORT "fd[11]" PULL_MODE=UP;
+IO_PORT "fd[12]" PULL_MODE=UP;
+IO_PORT "fd[13]" PULL_MODE=UP;
+IO_PORT "fd[14]" PULL_MODE=UP;
+IO_PORT "fd[15]" PULL_MODE=UP;
+
+// buffer enables (these pins also drive the module's LEDs)
+IO_LOC "n_oe_al" 15;
+IO_LOC "n_oe_ah" 16;
+IO_LOC "n_oe_dl" 17;
+IO_LOC "n_oe_dh" 18;
+IO_LOC "n_en_rd" 19;
+IO_LOC "n_en_dsk" 20;
+
+IO_LOC "ck_l" 56;
+IO_LOC "ck_h" 54;
+IO_LOC "as_in" 48;
+IO_PORT "as_in" PULL_MODE=UP;
+IO_LOC "clk_in" 71;
+IO_LOC "ds_in" 52;
+IO_PORT "ds_in" PULL_MODE=UP;
+IO_LOC "dsack0_o" 55;
+IO_LOC "dsack1_o" 49;
+IO_LOC "inty_o" 72;
+IO_LOC "mode0" 86;
+IO_LOC "mode1" 53;
+IO_PORT "mode0" PULL_MODE=UP;
+IO_PORT "mode1" PULL_MODE=UP;
+
+IO_LOC "pa_en" 51;
+IO_LOC "ws2812" 79;
+
+// HDMI (Sipeed hdmi.cst: clock 33/34, D0 35/36, D1 37/38, D2 39/40)
+IO_LOC "tmds_clk_p" 33,34;
+IO_LOC "tmds_d0_p" 35,36;
+IO_LOC "tmds_d1_p" 37,38;
+IO_LOC "tmds_d2_p" 39,40;
