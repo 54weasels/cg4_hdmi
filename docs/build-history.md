@@ -38,7 +38,7 @@ the way. That had no visible effect on the work.
 ## 1. Starting point
 
 **Nov 28, 09:29. Author:**
-> I developed a sun microsystems cg4 graphics card reproduction at /Users/dmoisa/Documents/PCBs/cg4
+> I developed a sun microsystems cg4 graphics card reproduction at /Users/<>/Documents/PCBs/cg4
 
 **Claude** surveyed the v1 project, a KiCad recreation of the Sun CG4 "Prism" P4 card (8-bit colour plus overlay and enable planes, 1152×900). It contained:
 
