@@ -1,4 +1,4 @@
-# CG4-HDMI — architecture (rev 0.1)
+# CG4-HDMI — architecture
 
 A P4-bus card that must be a **transparent drop-in** for the Sun CG4 ("Prism": Bt458, 1152×900, 8-bit colour + overlay + enable planes), with HDMI output.
 
@@ -31,14 +31,14 @@ Every region also needs `C.S3-` low. A24 is not decoded (the original ignores it
 | Colour 0x800000 | `1000xxx` | 1 MB | L/L | **32-bit** | D31–0 |
 
 - The P4 spec (1987 prelim) says "32-bit ports only". This card predates that and relies on 68030 dynamic bus sizing for the RAMDAC and the planes. Both the PAL equations and the RAM wiring confirm this, so we copy it exactly.
-- **Byte lanes** follow U1008–U1010. In the 32-bit region the lane is selected by SIZ1:0 and A1:0. In the 16-bit planes it is selected by A0 alone.
-- **Bt458 register select:** C0 = A11, C1 = A10. The four registers sit at +0x000, +0x400, +0x800 and +0xC00.
+- **Byte lanes** follow U1008–U1009 in the 32-bit region, where SIZ1:0 and A1:0 select the lane. In the 16-bit planes A0 alone selects it, as for any 68030 16-bit port. U1010 decompiles to an extra term: a word or long write to an odd plane address with A1 = 0 would also write the byte below. On a 3/60 this smeared console text, and `fpga/hosttest/cg4test.c` showed exactly that failure (about 1 in 6 random plane writes) and nothing else. So the gateware uses textbook lanes. `EXACT_PLANE_LANES = 1` in `p4_decode.v` brings the decompiled behaviour back.
+- **Bt458 register select:** on the traced card, C0 = A11 and C1 = A10, so the four registers sit at +0x000, +0x400, +0x800 and +0xC00. Sun software uses another layout: NetBSD's sun3 `struct bt_regs` puts addr/cmap/ctrl/omap 4 bytes apart (+0/+4/+8/+C), which means C0 = A2 and C1 = A3. With only A11/A10 decoded, a 3/60 booted and its memory tests passed, but every Bt458 access hit the address register. The colour-map tests all failed and the console stayed black. The gateware therefore decodes **C0 = A11 | A2, C1 = A10 | A3**, which serves both layouts. Only addresses that mix the two (e.g. +0x404) differ from the traced card.
 - **DSACK behaviour:** DSACK is only driven while `CS3 & AS & SEL`. Once asserted it is held until CS3 negates, and it must go to tristate ≤ 15 ns after P4AS- rises (spec 6r).
 - **Not on the card:** the P4 register (ID, video enable, interrupt enable/clear) is on the CPU board. The card only sees `EN.VIDEO` (b23) and drives `V.INTY-` (b22). `DISACC-` (b28) blocked CPU accesses in the old arbiter. b23 and b28 are "reserved" pins in the spec.
 
 ### 1.2 Pixel composition (output sheet)
 
-Bt458 OL0 = plane 0x400000 and OL1 = plane 0x400000 AND plane 0x600000. P7..0 = the colour byte. All of this then goes through the Bt458 command register, read mask and blink mask. Plane data is MSB first: D31 of word 0 is the first pixel on the line.
+Bt458 **OL0 = plane 0x600000 (enable)** and **OL1 = plane 0x600000 AND plane 0x400000 (overlay)**. The v1 trace has the two planes the other way round. With that order, a 3/60 showed the colour plane behind the PROM console text, and the console text stayed visible on top of OpenWindows. Sun software needs the enable plane to gate the overlay: enable = 1 shows overlay colour 1 (background) or 3 (text), and enable = 0 shows the colour plane. Overlay colour 2 is never selected. P7..0 = the colour byte. All of this then goes through the Bt458 command register, read mask and blink mask. Plane data is MSB first: D31 of word 0 is the first pixel on the line.
 
 ### 1.3 Timing
 
@@ -90,14 +90,13 @@ FPGA pins 75, 76 and 86 also reach the BL616 USB bridge. Its stock debugger firm
 
 ### 2.3 Mechanics
 
-- **Outline:** identical to v1, 226.5 × 195.5 mm. P1 is at the exact v1 position. The board has 4 layers: In1 = GND plane, In2 = +3V3 plane.
+- **Outline:** follows Sun drawing 270-1288-01 (intermediate card), not the v1 board, which is out of spec. The board is 220.98 × 195.58 mm, with the right edge 4.81 mm past the datum hole and a rear-edge step from 12.20 mm left of the datum, 13.97 mm behind it. Only v1's P4 connector position is reused, and it defines the datum. The board has 4 layers: In1 = GND plane, In2 = +3V3 plane.
 - **Module position:** M1 stands vertically, HDMI end towards the rear, overhanging the rear edge by 1 mm. The HDMI receptacle is centred on the drawing's 9-pin connector position: x = 178.56 mm, which is 113.48 mm from the datum (flange hole at 100.98 plus half of the DE9's 24.99 mm hole spacing). Its power parts D1, C17 and C15 sit beside it.
 - **Bracket holes** H5/H6 (M3, plated, no net) sit 20 mm either side of the HDMI centre, 5.3 mm in from the rear edge, for a user-made bracket.
 - **Series termination:** RA1–RA7 and R1 (22 Ω, 4×0603 arrays) sit beside the module pins on FD and every FPGA-driven line. RA8 sits at U7 on AS-/CLK/DS- towards the module. Fit 0 Ω if the lines prove clean. Module-side nets are named `<net>_M`, U7-side nets `<net>_B`.
 - **Net class Power** (+5V, +5V_MOD, +3V3, GND): 0.5 mm tracks, 0.8/0.4 mm vias. It is written to the project file, so Freerouting picks it up.
 - **DE15 jackscrew holes dropped:** they collide with the module socket rows.
-- **Standoff holes** H1–H4 (3.96 mm, plated, no net) follow Sun drawing 270-1288-01. Its datum is the right-hand DIN41612 mounting hole (292.04, 43.886), with rows at the DIN line and 160.02 mm towards the rear, and columns at 0, 90.18 and 210.03 mm (intermediate card). The two DIN-line holes at 0 and 90.18 are the connector's own holes. The module is moved 3 mm left of the old DE15 centre to clear H1.
-- **Outline:** follows Sun drawing 270-1288-01 (intermediate card), not the v1 board, which is out of spec. The board is 220.98 × 195.58 mm, with the right edge 4.81 mm past the datum hole and a rear-edge step from 12.20 mm left of the datum, 13.97 mm behind it. Only v1's P4 connector position is reused, and it defines the datum.
+- **Standoff holes** H1–H4 (3.96 mm, plated, no net) follow Sun drawing 270-1288-01. Its datum is the right-hand DIN41612 mounting hole (292.04, 43.886), with rows at the DIN line and 160.02 mm towards the rear, and columns at 0, 90.18 and 210.03 mm (intermediate card). The two DIN-line holes at 0 and 90.18 are the connector's own holes.
 - **Height:** the P4 spec (VME rules) allows about 13.7 mm of component height. Standard 8.5 mm sockets would put the HDMI centre about 13 mm up, above the old DE15 opening.
   - Use **low-profile machined sockets** (about 3–4.5 mm), or solder the module down with a standard header.
   - Either way, the HDMI centre lands about 7–9 mm above the board.
@@ -129,14 +128,25 @@ All four modes are verified on a bench Nano 20K. The HDMI link is clean at 0.74�
 
 INTY- is generated once per output frame, right after the image, low for about 12.4 µs. That matches the original (decoded from U1001/U1004): V.CLK is the pixel clock divided by 16, a line is 94 V.CLK (1504 px), a frame is 937 lines, giving 1152×900 at 66 Hz from 92.94 MHz. U1001's SCEN- is low for the 72 active V.CLK of each line, and V.INTY- is SCEN AND VRES, so it is low for the active part of the last displayed line: 1152 px = 12.4 µs.
 
+**Line fetch:** each displayed line is read from SDRAM about two lines ahead, in bursts of up to 32 words that never cross a 256-word SDRAM row. The colour words are fetched first, then the overlay words, then the enable words. The SDRAM read latency was measured on the 3/60, not derived (`fpga/README.md`, "SDRAM read timing").
+
+**Bench debug registers:** the last 64 bytes of the overlay window (mmap offset 0x1FFC0) lie past the visible plane. Host accesses there reach debug registers instead of memory:
+- a build stamp;
+- switches that move each SDRAM read capture by a clock;
+- a capture of the words the video fetch got, and a snoop on what the display read.
+
+`fpga/hosttest/cg4dbg` drives them from the Sun. All switches are 0 after power-up, which is normal operation.
+
 INIT- (b30, RESET- in the P4 spec) is a no-connect on the original (501-1210). The Boot PROM initialises the Bt458 and VRAM in software, and on reset the CPU board drops EN.VIDEO and masks V.INTY- itself. The gateware ignores INIT- too: every wait state of the bus sequencer already leaves when AS- is negated, so an access cut short by reset cannot hang it. INIT- must never trigger FPGA reconfiguration, because a watchdog reset pulses it for only 6.4 µs.
 
 ---
 
-## 4. Open items
+## 4. Status and open items
 
-1. **Card retention:** outline and standoff holes follow the P4 drawing. The HDMI sits in the 9-pin opening.
-2. **Physical checks:** measure the rear-panel opening and choose the socket height so the HDMI receptacle lines up.
-3. **INTY- / INIT-:** done (section 3).
-4. **Routing:** not done yet (Freerouting or by hand). Suggested net classes: +5V/+5V_MOD/GND 0.5 mm, P4 bus 0.2 mm.
-5. **Firmware:** write the gateware (section 3) and bring it up on the bench before plugging into a host.
+The author routed the board in KiCad and Freerouting. A built card has run in a Sun 3/60 since 2026-12-09. Since 2026-12-11 it shows the PROM console and OpenWindows without artifacts, and passes the host-side tests in `fpga/hosttest`. Three things found on that machine overrule the trace (section 1): the Bt458 register select, the overlay plane order and the plane byte lanes. The history is in `docs/build-history.md`, section 14.
+
+Open:
+1. **Card retention:** outline and standoff holes follow the P4 drawing. The HDMI sits in the 9-pin opening, with bracket holes H5/H6 for a user-made bracket.
+2. **Rear-panel fit:** choose the socket height so the HDMI receptacle lines up with the opening.
+3. **SDRAM timing margin:** not measured yet (`fpga/README.md`).
+4. **30 and 50 Hz output modes on a Sun:** V.INTY- then follows the output frame rate.

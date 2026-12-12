@@ -173,7 +173,13 @@ module p4_bus #(
                 if (r_dac) begin
                     dac_req   <= 1'b1;
                     dac_we    <= write;
-                    dac_c     <= {addr[10], addr[11]};      // C1 = A10, C0 = A11
+                    // Register select accepts two layouts:
+                    //   traced card (v1 netlist): C1 = A10, C0 = A11 -> regs at +0/+800/+400/+C00
+                    //   Sun software (NetBSD sun3 btreg.h, struct bt_regs of u_ints):
+                    //                             C1 = A3,  C0 = A2  -> addr/cmap/ctrl/omap at +0/+4/+8/+C
+                    // Only an address that sets bits from both layouts (e.g. +0x404) differs from
+                    // the original.
+                    dac_c     <= {addr[10] | addr[3], addr[11] | addr[2]};
                     dac_wdata <= dhi[15:8];
                 end else begin
                     mem_req   <= 1'b1;

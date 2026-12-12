@@ -4,6 +4,9 @@
 // are real, so line fetch time and SDRAM contention are realistic.
 `timescale 1ns/1ps
 `default_nettype none
+`ifndef DBG_CTL
+`define DBG_CTL 8'h00                            // cg4_core CTL after reset (e.g. 8'h0A: old RD_LAT 4)
+`endif
 module tb_core;
     reg clk = 0;  always #6.173 clk = ~clk;      // 81 MHz
     real phalf = 6.859;                          // pixel clock half period, set per mode
@@ -23,8 +26,8 @@ module tb_core;
     wire [31:0] sdq;
 
     localparam SH = 8;                           // source lines in simulation
-    cg4_core #(.SIM(1), .INTY_CLKS(920)) core (
-        .clk(clk), .rst(rst), .pclk(pclk), .prst(prst), .mode(mode),
+    cg4_core #(.SIM(1), .INTY_CLKS(920), .DBG_CTL_INIT(`DBG_CTL)) core (
+        .clk(clk), .clk_sd(clk), .rst(rst), .pclk(pclk), .prst(prst), .mode(mode),
         .as_in(AS_N), .ds_in(DS_N), .fd_i(FD), .fd_o(fd_o), .fd_oe(fd_oe),
         .n_oe_al(n_oe_al), .n_oe_ah(n_oe_ah), .n_oe_dl(n_oe_dl), .n_oe_dh(n_oe_dh),
         .ck_l(ck_l), .ck_h(ck_h), .n_en_rd(n_en_rd), .n_en_dsk(n_en_dsk),
@@ -35,7 +38,12 @@ module tb_core;
         .O_sdram_cas_n(scas_n), .O_sdram_wen_n(swe_n), .O_sdram_dqm(sdqm),
         .O_sdram_addr(saddr), .O_sdram_ba(sba), .IO_sdram_dq(sdq));
 
-    sdram_model sdm (.clk(sclk), .cke(scke), .cs_n(scs_n), .ras_n(sras_n), .cas_n(scas_n),
+    // The model's clock lags the controller's by 3 ns, so it takes each command in the clock it
+    // was issued. That gives the read latency measured on the bench (RD_LAT = 3, see sdram.v);
+    // what causes it in hardware is not pinned down.
+    wire sclk_m;
+    assign #3.0 sclk_m = sclk;
+    sdram_model sdm (.clk(sclk_m), .cke(scke), .cs_n(scs_n), .ras_n(sras_n), .cas_n(scas_n),
                      .we_n(swe_n), .dqm(sdqm), .addr(saddr), .ba(sba), .dq(sdq));
 
     `include "p4_host.vh"
@@ -91,7 +99,7 @@ module tb_core;
     function [23:0] src_px(input integer y, input integer x);
         reg [1:0] ol;
         begin
-            ol = {ovb[y][x] & enb[y][x], ovb[y][x]};
+            ol = {ovb[y][x] & enb[y][x], enb[y][x]};   // OL0 = enable, OL1 = enable & overlay
             src_px = (ol == 0) ? pal[pix[y][x]] : ovc[ol];
         end
     endfunction
@@ -116,11 +124,21 @@ module tb_core;
 
     integer x, y, i, bad, m, f0, i0;
     reg [31:0] w;
+    localparam DBG = OVL + 25'h1FFC0;            // cg4_core debug registers
+    function [31:0] cword(input integer yy, input integer kk);    // colour word kk of line yy
+        cword = {pix[yy][4*kk], pix[yy][4*kk+1], pix[yy][4*kk+2], pix[yy][4*kk+3]};
+    endfunction
+    function [31:0] pword(input integer yy, input integer kk, input integer en);   // plane word
+        integer j;
+        for (j = 0; j < 32; j = j + 1) pword[31 - j] = en ? enb[yy][32*kk + j] : ovb[yy][32*kk + j];
+    endfunction
     initial begin
         for (y = 0; y < SH; y = y + 1) for (x = 0; x < 1152; x = x + 1) begin
             pix[y][x] = 0; ovb[y][x] = 0; enb[y][x] = 0;
         end
+`ifdef DUMP
         $dumpfile("tb_core.vcd"); $dumpvars(1, tb_core);
+`endif
         set_mode(3);
         #200 rst = 0;
         wait (sdram_ready);
@@ -180,6 +198,28 @@ module tb_core;
         for (x = 0; x < 1152; x = x + 1) if (cap[3][x] !== 24'h0) bad = bad + 1;
         if (bad) begin errors = errors + 1; $display("ERROR EN.VIDEO=0 but %0d lit pixels", bad); end
         EN_VIDEO = 1;
+
+        // bench debug registers (cg4_core): ID, CTL, fetch capture, display snoop
+        rd32(DBG + 0); check(r, 32'h00051000, "debug ID");
+        rd32(DBG + 4); check(r, `DBG_CTL, "debug CTL");
+        wr32(DBG + 4, `DBG_CTL); rd32(DBG + 4); check(r, `DBG_CTL, "debug CTL rewritten");
+        // fetch capture, line 3 from colour slot 30 (a burst starts at 32)
+        wr32(DBG + 8, {16'd3, 16'd30});
+        wait_frames(2);
+        rd32(DBG + 12); check(r[31], 1, "fetch capture done");
+        for (i = 0; i < 4; i = i + 1) begin
+            rd32(DBG + 16 + 4 * i); check(r, cword(3, 30 + i), "fetch capture word");
+        end
+        // display snoop, line 5: colour words 30..33, plane word 3
+        wr32(DBG + 32, {16'd5, 6'd3, 1'b0, 9'd30});
+        wait_frames(2);
+        rd32(DBG + 36); check(r[31], 1, "display snoop done");
+        for (i = 0; i < 4; i = i + 1) begin
+            rd32(DBG + 40 + 4 * i); check(r, cword(5, 30 + i), "display snoop colour word");
+        end
+        rd32(DBG + 56); check(r, pword(5, 3, 0), "display snoop overlay word");
+        rd32(DBG + 60); check(r, pword(5, 3, 1), "display snoop enable word");
+        $display("debug registers checked (CTL %h)", `DBG_CTL);
 
         check(underrun, 0, "no line-fetch underrun");
         check(sdm.errors, 0, "SDRAM protocol errors");

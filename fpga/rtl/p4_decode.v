@@ -9,10 +9,13 @@
 // Lane numbering: lane[3] = D31..24, lane[2] = D23..16, lane[1] = D15..8, lane[0] = D7..0.
 `default_nettype none
 module p4_decode #(
-    // 1 = copy U1010 exactly: a misaligned word/long/3-byte write to a plane at A1:A0 = 01 also
+    // 1 = U1010 as decompiled: a misaligned word/long/3-byte write to a plane at A1:A0 = 01 also
     //     writes the even byte below it (with the 68030's duplicated D31..24 data).
     // 0 = textbook 68030 16-bit port byte enables (upper = !A0).
-    parameter EXACT_PLANE_LANES = 1
+    // Bench, 3/60 (fpga/hosttest/cg4test.c): with 1, every odd-address word/long plane write at
+    // A1 = 0 clobbered the byte below, and SunOS text in the overlay plane showed smeared glyph
+    // pieces. SunOS expects plain memory, so 0 is the default.
+    parameter EXACT_PLANE_LANES = 0
 ) (
     input  wire [23:17] pa,       // physical address bits used by U1005 (A24 is not decoded)
     input  wire [1:0]   a,        // A1, A0

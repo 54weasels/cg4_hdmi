@@ -16,7 +16,12 @@
 //   colour  0x00000 + y*288   1 byte per pixel, pixel 0 = bits 31..24
 //   overlay 0x40000 + y*36    1 bit per pixel,  pixel 0 = bit 31
 //   enable  0x48000 + y*36
-// Bt458 inputs (v1 output sheet): P = colour, OL0 = overlay, OL1 = overlay & enable.
+// Bt458 inputs: P = colour, OL0 = enable, OL1 = enable & overlay.
+//   The v1 trace has the two planes the other way round (OL0 = overlay). Sun software needs this
+//   order: with the enable plane at all ones the console shows overlay colours 1/3 whatever the
+//   colour plane holds, and clearing the enable plane (OpenWindows) hides the console entirely.
+//   Bench, 3/60: with the traced order, the PROM console background showed the colour plane and
+//   the console text stayed visible on top of OpenWindows.
 //
 // Scaling is a DDA: source coordinate += N/D per output pixel/line (N = D for 1:1).
 // At the start of each output line, the next *distinct* source line is fetched into the
@@ -49,7 +54,22 @@ module video #(
     input  wire        b_start,
     input  wire        b_valid,
     input  wire [31:0] b_rdata,
-    output reg         underrun                   // sticky: a fetch was still running at the next request
+    output reg         underrun,                  // sticky: a fetch was still running at the next request
+
+    // ---------------- bench diagnostics (cg4_core debug registers, clk domain)
+    input  wire         dbg_farm,                 // pulse: arm the fetch capture
+    input  wire [9:0]   dbg_fline,
+    input  wire [8:0]   dbg_fidx,
+    output reg  [127:0] dbg_fcap,                 // 4 port-B words, the first in [127:96]
+    output reg          dbg_fdone,
+    input  wire         dbg_darm,                 // pulse: arm the display snoop
+    input  wire [9:0]   dbg_dline,
+    input  wire [8:0]   dbg_dcidx,
+    input  wire [5:0]   dbg_dpidx,
+    output reg  [127:0] dbg_dcol,                 // colour words dcidx..+3 as displayed (pclk regs,
+    output reg  [31:0]  dbg_dovl,                 //   read only once dbg_ddone is set)
+    output reg  [31:0]  dbg_dena,
+    output wire         dbg_ddone
 );
     localparam SRC_W = 1152;
     localparam CW = SRC_W / 4;                    // colour words per line (288)
@@ -229,7 +249,7 @@ module video #(
             2'd2: p <= cw_q[15:8];
             2'd3: p <= cw_q[7:0];
         endcase
-        ol <= {ow_q[31 - x1] & ew_q[31 - x1], ow_q[31 - x1]};
+        ol <= {ow_q[31 - x1] & ew_q[31 - x1], ew_q[31 - x1]};
         de <= img1;
     end
     // HDMI syncs and window: 1 stage above + 1 + 3 in bt458
@@ -304,11 +324,60 @@ module video #(
     // buffer writes (separate blocks so they infer as RAM write ports)
     wire [8:0] wo = wptr - CW;
     wire [8:0] we = wptr - (CW + PW);
-    always @(posedge clk) if (b_valid && wptr < CW)
-        cbuf[{line[0], wptr[8:0]}] <= b_rdata;
-    always @(posedge clk) if (b_valid && wptr >= CW && wptr < CW + PW)
-        obuf[{line[0], wo[5:0]}] <= b_rdata;
-    always @(posedge clk) if (b_valid && wptr >= CW + PW)
-        ebuf[{line[0], we[5:0]}] <= b_rdata;
+    wire wen_c = b_valid && wptr < CW;
+    wire wen_o = b_valid && wptr >= CW && wptr < CW + PW;
+    wire wen_e = b_valid && wptr >= CW + PW;
+    always @(posedge clk) if (wen_c) cbuf[{line[0], wptr[8:0]}] <= b_rdata;
+    always @(posedge clk) if (wen_o) obuf[{line[0], wo[5:0]}] <= b_rdata;
+    always @(posedge clk) if (wen_e) ebuf[{line[0], we[5:0]}] <= b_rdata;
+
+    // ================================================================ bench diagnostics
+    // Fetch capture (clk): after dbg_farm, in the next fetch of source line dbg_fline, the 4
+    // port-B words from slot dbg_fidx (0..356), exactly as the SDRAM controller delivered them.
+    reg [1:0] fc_n;
+    reg       fc_on;
+    always @(posedge clk) begin
+        if (rst) begin fc_on <= 1'b0; dbg_fdone <= 1'b0; end
+        else if (dbg_farm) begin fc_on <= 1'b1; fc_n <= 0; dbg_fdone <= 1'b0; end
+        else if (fc_on && busy && b_valid && line == dbg_fline && (fc_n != 0 || wptr == dbg_fidx)) begin
+            dbg_fcap <= {dbg_fcap[95:0], b_rdata};
+            fc_n <= fc_n + 1'b1;
+            if (fc_n == 2'd3) begin fc_on <= 1'b0; dbg_fdone <= 1'b1; end
+        end
+    end
+
+    // Display snoop (pclk): after dbg_darm, on the next output line showing source line
+    // dbg_dline, the line-buffer words the display read for colour words dcidx..dcidx+3 and
+    // plane word dpidx. Each arm steps a Gray-coded count across to pclk; done means the
+    // snoop has served the latest count, however many arms came (the host writes in halves).
+    // The selects are static by the time the count arrives.
+    reg [2:0] ds_n = 3'd0;                        // clk: arms, binary
+    reg [2:0] ds_g = 3'd0;                        //      and Gray
+    always @(posedge clk) if (dbg_darm) begin ds_n <= ds_n + 1'b1; ds_g <= (ds_n + 1'b1) ^ ((ds_n + 1'b1) >> 1); end
+    reg [2:0] ds_s1 = 3'd0, ds_s2 = 3'd0, ds_s3 = 3'd0;   // pclk
+    reg [2:0] ds_ack = 3'd0;
+    reg       ds_on = 1'b0, ds_seen = 1'b0;
+    reg [8:0] s_c1;                               // stage-1 copies of the read addresses
+    reg [5:0] s_p1;
+    reg       s_in1;
+    always @(posedge pclk) begin
+        s_c1 <= sx[10:2]; s_p1 <= sx[10:5]; s_in1 <= win_h & win_v;
+        ds_s1 <= ds_g; ds_s2 <= ds_s1; ds_s3 <= ds_s2;
+        if (ds_s3 != ds_s2) begin ds_on <= 1'b1; ds_seen <= 1'b0; end
+        else if (ds_on) begin
+            if (s_in1 && cur_sy == dbg_dline) begin
+                ds_seen <= 1'b1;
+                if (s_c1 == dbg_dcidx)         dbg_dcol[127:96] <= cw_q;
+                if (s_c1 == dbg_dcidx + 9'd1)  dbg_dcol[95:64]  <= cw_q;
+                if (s_c1 == dbg_dcidx + 9'd2)  dbg_dcol[63:32]  <= cw_q;
+                if (s_c1 == dbg_dcidx + 9'd3)  dbg_dcol[31:0]   <= cw_q;
+                if (s_p1 == dbg_dpidx) begin dbg_dovl <= ow_q; dbg_dena <= ew_q; end
+            end
+            if (h_last && ds_seen) begin ds_on <= 1'b0; ds_ack <= ds_s3; end
+        end
+    end
+    reg [2:0] dk_s1 = 3'd0, dk_s2 = 3'd0;         // clk
+    always @(posedge clk) begin dk_s1 <= ds_ack; dk_s2 <= dk_s1; end
+    assign dbg_ddone = dk_s2 == ds_g;
 endmodule
 `default_nettype wire

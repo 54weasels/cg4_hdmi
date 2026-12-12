@@ -6,4 +6,18 @@ This is based on the [original replica](https://github.com/54weasels/cg4) which 
 
 You can check out what went into building this by following the [conversation](docs/build-history.md). Updated auto-routing got much better and took care of the board in minutes.
 
+## Status
+
+Working in a Sun 3/60 under SunOS 4.1: the boot PROM console and OpenWindows display over HDMI with no artifacts, and the card passes its own access tests on the Sun (December 2026). Open items are listed in [docs/architecture.md](docs/architecture.md#4-status-and-open-items).
+
+## Where things are
+
+| Path | What |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | the spec: host-visible behaviour, board, pin map, mechanics, gateware outline |
+| [docs/build-history.md](docs/build-history.md) | how it was designed and brought up |
+| `tools/`, `hw/` | netlist source and generators; the routed KiCad project and fabrication files |
+| [fpga/](fpga/README.md) | gateware, testbenches, build and flash |
+| [fpga/hosttest/](fpga/hosttest/README.md) | test programs that run on the Sun |
+
 Have fun!

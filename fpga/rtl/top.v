@@ -48,7 +48,10 @@ module top (
     assign pa_en  = 1'b0;
 
     // ------------------------------------------------------------ clocks
-    wire clk, lock_sys, fclk, lock_tmds, pclk;
+    wire clk, clk_sd, lock_sys, fclk, lock_tmds, pclk;
+    // SDRAM clock pin phase: CLKOUTP lags clk by SD_PHASE x 22.5 deg; "1100" = 270 deg, i.e. the
+    // pin clock leads clk by 90 deg (3.1 ns). See sdram.v for the read-capture timing.
+    localparam SD_PHASE = "1100";
 
     // ------------------------------------------------------------ mode jumpers -> TMDS PLL
     // in the 27 MHz domain (it never stops). A changed setting must be stable for ~10 ms;
@@ -73,9 +76,10 @@ module top (
     // mode into the pixel domain: only changes while the PLL is reset (prst held)
     reg [1:0] mode_p1, mode_p2;
     always @(posedge pclk) begin mode_p1 <= mode27; mode_p2 <= mode_p1; end
-    rPLL #(.FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(2), .ODIV_SEL(8)) pll_sys (
+    rPLL #(.FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(2), .ODIV_SEL(8),
+           .PSDA_SEL(SD_PHASE), .DUTYDA_SEL("1000")) pll_sys (
         .CLKIN(clk27), .CLKOUT(clk), .LOCK(lock_sys),
-        .CLKOUTP(), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKFB(1'b0),
+        .CLKOUTP(clk_sd), .CLKOUTD(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKFB(1'b0),
         .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b0));
     // dynamic select inputs take the inverted static encoding (Gowin UG286 convention)
     rPLL #(.FCLKIN("27"), .IDIV_SEL(1), .FBDIV_SEL(26), .ODIV_SEL(2),
@@ -100,7 +104,7 @@ module top (
     wire [7:0] r, g, b;
     wire       de, hs, vs, bus_busy, sdram_ready, underrun;
     cg4_core core (
-        .clk(clk), .rst(rst), .pclk(pclk), .prst(prst), .mode(mode_p2),
+        .clk(clk), .clk_sd(clk_sd), .rst(rst), .pclk(pclk), .prst(prst), .mode(mode_p2),
         .as_in(as_in), .ds_in(ds_in), .fd_i(fd), .fd_o(fd_o), .fd_oe(fd_oe),
         .n_oe_al(n_oe_al), .n_oe_ah(n_oe_ah), .n_oe_dl(n_oe_dl), .n_oe_dh(n_oe_dh),
         .ck_l(ck_l), .ck_h(ck_h), .n_en_rd(n_en_rd), .n_en_dsk(n_en_dsk),

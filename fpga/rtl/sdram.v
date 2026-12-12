@@ -2,10 +2,19 @@
 // sdram.v - controller for the GW2AR-18's in-package 64 Mbit SDR SDRAM (2M x 32, 4 banks,
 // 2048 rows x 256 columns).
 //
-// The SDRAM clock is the controller clock, same phase, driven out through an ODDR. A command
-// registered at edge t is sampled by the SDRAM at edge t+1. With CL=2, read data is valid at
-// the FPGA at edge t+4 (RD_LAT). For 81 MHz that leaves about 6 ns setup and 2.5 ns hold.
-// Bench-check RD_LAT if the clock changes.
+// The SDRAM clock pin is clk_sd (clk shifted in phase by the PLL, leading by 90 deg, see top.v)
+// through an ODDR. The capture flip-flops are fabric cells, so each DQ bit has its own routing
+// delay.
+//
+// RD_LAT is measured, not derived: the DQ pins hold the data of a READ registered at clk edge t
+// when sampled at edge t+3. Bench, 3/60, 2026-12-11 (hosttest/cg4dbg reads back the words the
+// video fetch got): the derivation (SDRAM samples the command at edge t+1, CL 2, so t+4)
+// captured the next READ's word in every burst, and every video word showed one slot early. A
+// single read still came out right at t+4, because the released bus holds the last value, so
+// the host tests never saw it. Why the data comes a clock earlier than derived is not pinned
+// down; the phase of the clock pin after the ODDR is the likely suspect. Recheck with
+// `cg4dbg test` if the clock or its phase changes; dbg_alat/dbg_blat move each port's capture
+// by a clock from the Sun (cg4_core CTL register).
 //
 // Mode register: burst length 1, CL 2. A burst is a READ every clock within one open row,
 // the last one with auto-precharge.
@@ -17,7 +26,7 @@
 `default_nettype none
 module sdram #(
     parameter CLK_MHZ = 81,
-    parameter RD_LAT  = 4,
+    parameter RD_LAT  = 3,               // see above: measured
     parameter T_RCD   = 2,               // ACT -> READ/WRITE, clocks
     parameter T_RP    = 2,               // precharge -> next ACT
     parameter T_RC    = 6,               // ACT -> ACT
@@ -26,6 +35,7 @@ module sdram #(
     parameter REFI    = 7 * CLK_MHZ      // 7 us between refreshes (spec: 4096 per 64 ms)
 ) (
     input  wire        clk,
+    input  wire        clk_sd,           // clk shifted in phase, for the SDRAM clock pin only
     input  wire        rst,
     output reg         ready,            // initialisation done
 
@@ -44,6 +54,11 @@ module sdram #(
     output reg         b_valid,          // one per word, in order
     output reg  [31:0] b_rdata,
 
+    // bench switches (cg4_core CTL register; 0 = normal): read capture of each port,
+    // 0 = RD_LAT, 1 = RD_LAT-1, 2 = RD_LAT+1
+    input  wire [1:0]  dbg_alat,
+    input  wire [1:0]  dbg_blat,
+
     // SDRAM pins (named as apicula/nextpnr expect for GW2AR-18C)
     output wire        O_sdram_clk,
     output reg         O_sdram_cke,
@@ -60,7 +75,7 @@ module sdram #(
 `ifdef SIM
     assign O_sdram_clk = clk;
 `else
-    ODDR oddr_clk (.D0(1'b1), .D1(1'b0), .TX(1'b0), .CLK(clk), .Q0(O_sdram_clk), .Q1());
+    ODDR oddr_clk (.D0(1'b1), .D1(1'b0), .TX(1'b0), .CLK(clk_sd), .Q0(O_sdram_clk), .Q1());
 `endif
 
     // ------------------------------------------------------------ DQ
@@ -86,7 +101,13 @@ module sdram #(
     reg [3:0]  rc_cnt;                   // clocks since last ACT
     reg [18:0] cur;                      // current word address
     reg [5:0]  left;
-    reg [RD_LAT:0] rd_pipe_a, rd_pipe_b;    // +1: dq_in is itself a register
+    reg [RD_LAT+1:0] rd_pipe_a, rd_pipe_b;  // [RD_LAT]: dq_in holds the data (dq_in is itself
+                                         // a register); one more stage for a switch at 2
+    wire a_cap = dbg_alat == 2'd1 ? rd_pipe_a[RD_LAT-1] :
+                 dbg_alat == 2'd2 ? rd_pipe_a[RD_LAT+1] : rd_pipe_a[RD_LAT];
+    wire b_cap = dbg_blat == 2'd1 ? rd_pipe_b[RD_LAT-1] :
+                 dbg_blat == 2'd2 ? rd_pipe_b[RD_LAT+1] : rd_pipe_b[RD_LAT];
+    localparam T_TAIL = RD_LAT + 2 + T_RP; // after a READ: its data is in, even with a switch at 2
     reg        a_pend, a_pend_we;        // request latched until served
 
     always @(posedge clk) begin
@@ -107,10 +128,10 @@ module sdram #(
         if (a_req) begin a_pend <= 1'b1; a_pend_we <= a_we; end
 
         // read data capture
-        rd_pipe_a <= {rd_pipe_a[RD_LAT-1:0], 1'b0};
-        rd_pipe_b <= {rd_pipe_b[RD_LAT-1:0], 1'b0};
-        if (rd_pipe_a[RD_LAT]) begin a_rdata <= dq_in; a_ack <= 1'b1; end
-        if (rd_pipe_b[RD_LAT]) begin b_rdata <= dq_in; b_valid <= 1'b1; end
+        rd_pipe_a <= {rd_pipe_a[RD_LAT:0], 1'b0};
+        rd_pipe_b <= {rd_pipe_b[RD_LAT:0], 1'b0};
+        if (a_cap) begin a_rdata <= dq_in; a_ack <= 1'b1; end
+        if (b_cap) begin b_rdata <= dq_in; b_valid <= 1'b1; end
 
         if (rst) begin
             st <= S_INIT; t <= 200 * CLK_MHZ; ready <= 1'b0;
@@ -162,7 +183,7 @@ module sdram #(
                 end else begin
                     cmd(C_RD); O_sdram_dqm <= 4'h0;
                     rd_pipe_a[0] <= 1'b1;
-                    t <= RD_LAT + 1 + T_RP;
+                    t <= T_TAIL;
                 end
                 st <= S_TAIL;
             end
@@ -173,7 +194,7 @@ module sdram #(
                 rd_pipe_b[0] <= 1'b1;
                 cur  <= cur + 1'b1;
                 left <= left - 1'b1;
-                if (left == 1) begin t <= RD_LAT + 1 + T_RP; st <= S_TAIL; end
+                if (left == 1) begin t <= T_TAIL; st <= S_TAIL; end
             end
             S_TAIL: if (t == 0) begin O_sdram_dqm <= 4'hF; st <= S_IDLE; end
             default: st <= S_IDLE;

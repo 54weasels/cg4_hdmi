@@ -2,17 +2,19 @@
 
 This project was designed in one long working session between the author and
 Claude Code (Claude Opus 5.5), from the morning of 28 November 2026 to the
-morning of 29 November 2026. The first git commit followed on 1 December.
+morning of 29 November 2026. The first git commit followed on 1 December. The
+card was brought up in a Sun 3/60 from 8 to 11 December, over two more sessions
+(section 14).
 
-These notes are rebuilt from the Claude Code session transcript:
+These notes are rebuilt from the Claude Code session transcripts:
 
 - The author's prompts are quoted word for word.
 - Claude's replies are condensed to what was found, decided or built.
 - Tool calls (shell commands, file reads, web searches) are left out.
 - Times are US Pacific.
 
-The session ran long enough that its context was summarised three times along
-the way. That had no visible effect on the work.
+The design session ran long enough that its context was summarised three times
+along the way. That had no visible effect on the work.
 
 ---
 
@@ -32,6 +34,10 @@ the way. That had no visible effect on the work.
 | Nov 28 evening | Routing | Author routes the 4-layer board in KiCad/Freerouting |
 | Nov 29, 01:01–10:25 | Manufacturing | Digi-Key BOM, then JLCPCB SMD assembly files plus a through-hole Digi-Key list |
 | Dec 1, 23:18 | First commit | `db2be52 first commit` |
+| Dec 8, 23:21 | **First boot in a 3/60** | The Nano was running Sipeed's demo from flash, which hung the host; gateware flashed |
+| Dec 9, 00:12–18:14 | Bt458 and planes | Register spacing and overlay plane order changed to what Sun software expects; console and OpenWindows display |
+| Dec 9, 18:52 – Dec 11, 00:01 | Glyph damage, part 1 | `cg4test` over the serial console finds the decompiled U1010 byte-lane term; textbook lanes |
+| Dec 11, 00:11–18:48 | Glyph damage, part 2 | Memory proven right; debug registers show the SDRAM data a clock early; capture moved; artifact-free |
 
 ---
 
@@ -392,6 +398,167 @@ The author then made cosmetic changes and routed the board in KiCad and Freerout
 
 **Dec 1, 23:18.** First commit: `db2be52 first commit`.
 
+## 14. Bring-up in a Sun 3/60
+
+By 8 December the author had a built card. Bring-up took three evenings and two more Claude Code
+sessions. The author ran the Sun and took photos of the screen. From 10 December Claude also
+worked on the Sun directly, through its serial console. Every new image was flashed with the
+Sun powered off and the Nano's USB plugged in.
+
+### Sipeed's demo in flash
+
+**Dec 8, 23:21. Author:**
+> I get a running LED pattern over the TANG nano, and the sun3/60 doesn't boot - all LEDs are stuck on
+
+**Claude:** every bench test had loaded the bitstream into SRAM only, so the Nano was booting
+Sipeed's factory demo from flash. The module's six LEDs share pins with the buffer enables, so
+the demo's LED chaser turned the read-data and DSACK drivers onto the host bus and corrupted the
+boot PROM's first reads. `make flash` fixed it, and the Sun booted.
+
+### The Bt458 register spacing
+
+**Dec 9, 00:12. Author:**
+> ok now it boots, but nothing shows on the screen - the test pattern goes away, the machine boots. when I go into the video diagnostics tests, the test pattern starts showing. the memory tests pass. the color map (brooktree) tests all fail. I think the ramdac is not emulated correctly. what do we do now
+
+**Claude:** the Bt458 emulation was right, but its address decode wasn't.
+- The traced card selects the four registers with A11/A10, so they sit 0x400 apart.
+- Sun software spaces them 4 bytes apart; NetBSD's sun3 `struct bt_regs` shows the layout.
+  On the 3/60 it also writes the palette packed into longs.
+- With the old decode, every PROM access hit the address register.
+
+The gateware now decodes C0 = A11 | A2 and C1 = A10 | A3, so both layouts work. `tb_p4` gained
+tests for the packed layout, and they fail on the old decode exactly as the Sun did.
+
+**00:32. Author:**
+> ok, now it works, and displays. The levels are weird the white is very dark
+
+### The plane order
+
+**18:06. Author:**
+> the color is the console background behind the text. it's flat grey. the color-map tests are passing. upon another reboot, the text gets displayed over the initial test pattern, so I think there's no clear instruction(s). another time it booted with a blue background. when openwindows starts, it renders on top of the previous console content.
+
+**Claude:** the photo showed the overlay and enable planes on the Bt458's OL0/OL1 inputs the
+wrong way round. Wired as traced, the enable plane can't hide the overlay. So the console showed
+whatever colour memory held behind it, and old console text stayed on top of OpenWindows. The
+enable plane now gates the overlay. As with the register spacing, the trace and Sun's software
+disagreed, and the software won.
+
+**18:10. Author:**
+> is it safe to plug in USB and flash while the sun3/60 is powered and using the board?
+
+**Claude:** plugging in is safe, because D1 stops USB power from feeding back into the Sun.
+Flashing under SunOS is not: the card stops answering while the flash runs and comes back reset.
+
+### Glyph damage, part 1: a byte-lane quirk
+
+**18:52. Author:**
+> ok the colors, reseting, everything is good right now - except that there are rendering artifacts:
+
+**Claude:** the damage was always a small piece of a character, duplicated or misplaced, on the
+1-bit console and in OpenWindows alike. Claude wrote `fpga/hosttest/cg4test.c`, which tests every
+access size at every alignment, plus random writes, against plain memory. It then suggested
+copying the file over with scp.
+
+**21:17. Author:**
+> i'll do this but you must be joking about ssh, this is a sun 3/60 just generating the keys takes hours and the handshake takes minutes and times out. I'll nfs/telnet/ftp it as appropriate
+
+**22:38. Author:**
+> what is the latency of this system
+
+**Claude:** a write shows up within one refresh or less, as on the original, because each line
+is fetched just before it is drawn. In simulation, a host access takes 0.3–0.9 µs.
+
+**Dec 10, 23:50. Author:**
+> ok here's the deal. The network on the sun 3/60 doesn't work right now. However, I got this computer connected to it over serial. there's a terminal at /dev/tty.usbserial-A90879B7 running at 9600 (and I think 7E1) that's logged into root on the sun 3/60. can you get the c file onto the machine through this console, compile and run it and check the status? please note the terminal gets saturated easily
+
+**Claude** wrote `sunterm.py`, which sends a file a line at a time and waits for each line's echo,
+then compiled and ran the test on the Sun.
+- **Colour plane:** perfect, so the SDRAM byte masks work on hardware.
+- **Overlay and enable planes:** one fault and nothing else. A word or long write at an odd
+  address with A1 = 0 also wrote the byte below it.
+
+That was the extra term decompiled from PAL U1010, which the gateware had copied on purpose
+(section 6). SunOS's 1-bit text code writes words at odd addresses, so each glyph smeared into
+its left neighbour. The planes now use textbook lanes, and `cg4test` passed everywhere.
+
+### Glyph damage, part 2: the video fetch
+
+**Dec 11, 00:11. Author:**
+> problem is still visible in text mode - including some horizontal visual artifacts. check out the duplication at "transceiver cable" and visual artifacts at the end of "link-editor directory cache":
+
+**Claude** wrote two more tools:
+- `cg4seq` runs bit-field, read-modify-write and `movem` patterns on RAM and on the frame
+  buffer and compares them. It passed.
+- `cg4dump` copies the overlay plane back to the Mac. It was pixel-perfect: no `cablabl`, no
+  dashes.
+
+So memory held the right picture, and the damage happened when it was read out for display.
+`cg4pat` then drew word-aligned bars for a photo.
+
+**00:42. Author:**
+> here's the photo of the screen - it's weird because the artifacts are stable - they stay where they are, as the text is scrolling up.
+
+**Claude** read the photo as wrong words at the start of each video read burst. Two fixes
+followed, each built on a wrong model of the fault, and each was flashed and changed nothing:
+- **00:54:** the SDRAM clock pin moved a quarter cycle ahead, for a sampling-margin theory.
+- **17:08:** each burst read its first word twice, for a theory that the line-buffer write
+  enable arrived a clock late.
+
+**00:59. Author:**
+> looks exactly the same. is this a monitor rescaling artifact or something?
+
+**17:12. Author:**
+> started and console logged in. sorry to say, image looks exactly the same. are you flashing correctly?
+
+**Claude** confirmed the flash path was sound, and asked for new photos. This time it measured
+them against the edges of the screen rather than against the pattern itself. That showed what
+the first reading had missed:
+- the whole pattern sat one word (32 pixels) to the left;
+- every word showed the *next* word, and each burst's last word appeared twice.
+
+Counted from the pattern, that had looked like errors only at burst starts. Two causes fitted:
+the SDRAM data arriving a clock early, or the line buffer storing each word a clock late.
+Claude proposed a diagnostic image to tell them apart.
+
+**17:37. Author:**
+> ok go ahead, build the diagnostic image
+
+**Claude** added debug registers in an unused corner of the overlay window, and a Sun-side tool,
+`cg4dbg`, to drive them. They provide:
+- a build stamp the Sun can read;
+- a capture of the words the video fetch got from the SDRAM;
+- a snoop on what the display read back from the line buffer;
+- switches that move the read capture.
+
+**17:51. Author:**
+> ok restarted and logged in
+
+One run of `cg4dbg test` answered it. Fetch slot 30 got word 31: the SDRAM delivered each word a
+clock earlier than the controller assumed, so each capture in a burst took the next READ's word.
+- **Single reads from the Sun still came out right,** because the released bus holds its last
+  value. That is why every host test had passed.
+- **The line buffer and display were fine.**
+- **With capture a clock earlier,** switched from the Sun, every probed line came out right,
+  and `cg4test` and `cg4seq` still passed.
+
+There is an irony here: on 28 November the simulation had moved this capture a clock *later*
+(see "Bugs caught before hardware"). The SDRAM model follows the datasheet, but the part on the
+Nano delivers its data a clock earlier, for reasons not yet pinned down.
+
+**18:36. Author:**
+> i went away for a while so any test pattern disappeared before I could take a picture - but the video that's displayed right now looks good, no artifacts of any way anywhere
+
+**Claude** made the earlier capture the default for both video and host reads, and removed the
+first-word repeat. The debug registers stay in. The simulation's SDRAM model now has the bench
+latency, and starting it with the old capture point reproduces the broken picture.
+
+**18:48. Author:**
+> ok i restarted the sun. everything looks good. the console is logged in. heads-up I'm running openwindows
+
+Build 12111840 checked out on the Sun:
+- `cg4dbg test` was right on ten lines;
+- `cg4test` and `cg4seq` found 0 failures, with the Sun's own reads at the new latency too.
+
 ---
 
 ## Key decisions
@@ -408,18 +575,33 @@ The author then made cosmetic changes and routed the board in KiCad and Freerout
 | Output modes kept at or below about 76 MHz pixel clock | Measured on the bench: the Nano's HDMI output fails above about 0.76 Gb/s per pair |
 | INIT- left unused | No-connect on the real card; the bus logic already recovers when AS- goes away |
 | JLCPCB assembles the SMD parts; the author hand-solders the through-hole parts | Least work for the author |
+| Where the Sun and the trace disagree, follow the Sun: Bt458 register select, overlay plane order, plane byte lanes | Each traced or decompiled behaviour failed on the 3/60 in a way Sun's software explains |
+| Test on the Sun itself, over its serial console | The network was down; the tools in `fpga/hosttest` separated memory faults from display faults |
+| Keep the debug registers in the gateware | They tell which image is running, and can check and switch the SDRAM read timing from the Sun without reflashing |
 
 ## Bugs caught before hardware
 
 Simulation caught these before anything ran on the Nano:
 
 - SDRAM auto-precharge on the wrong address bit (A8 instead of A10)
-- SDRAM read data captured one clock early
+- SDRAM read data captured one clock early. That was according to the model; the real part
+  delivers a clock earlier still, so on the 3/60 this "fix" caused the glyph damage of
+  section 14
 - the power-up test fill starving the video fetch
 - HDMI data-enable tied to the EN.VIDEO blanking, so turning the video off also dropped DE
 - vertical scaler accumulator overflow, and a line-timing error, in the ×1.2 mode
 - pixel-clock timing failures at 108 MHz, fixed by precomputing the mode boundaries
 - system-clock timing failure, fixed by incremental line-fetch addressing
+
+## Bugs found in the Sun
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Sun hangs, all LEDs on | Sipeed's demo in flash drove the buffer enables | `make flash` before installing |
+| Console black; colour-map tests fail | Bt458 registers decoded 0x400 apart; Sun software uses 4 | C0 = A11 \| A2, C1 = A10 \| A3 |
+| Colour plane behind console text; console over OpenWindows | Overlay and enable planes swapped on OL0/OL1 | Enable plane gates the overlay |
+| Console glyphs smeared to the left | Decompiled U1010 term: odd-address plane words also wrote the byte below | Textbook 16-bit lanes |
+| Fixed fragments next to glyphs, and stray dashes | SDRAM data a clock earlier than designed; video showed each next word | Read capture a clock earlier (RD_LAT 3) |
 
 ## Verified on hardware vs. still open
 
@@ -431,13 +613,19 @@ Simulation caught these before anything ran on the Nano:
 - all four output modes
 - the status LED
 
-**Simulation only, until the carrier is in a Sun:**
+**Verified in a Sun 3/60 (Dec 8–11):**
 
-- P4 bus timing and the DSACK/port-size behaviour
-- the Bt458 register emulation
-- the U1010 byte-lane quirk
-- the host's bus-error timeout against the card's 0.2–0.6 µs response
-- SunOS behaviour with 30/50 Hz vertical interrupts in the non-native modes
+- P4 bus timing, DSACK and port sizes, with no bus errors
+- the Bt458 emulation, including the PROM's colour-map tests
+- every access size and alignment on every region (`cg4test`), and console and window-system
+  instruction patterns (`cg4seq`)
+- the PROM console and OpenWindows, free of artifacts
+
+**Still open:**
+
+- SDRAM timing margin, and why the data arrives a clock early
+- SunOS with the 30/50 Hz vertical interrupts of the non-native modes
+- the rear-panel fit and a retention bracket
 
 ## Where things are
 
@@ -450,4 +638,5 @@ Simulation caught these before anything ran on the Nano:
 | `hw/` | KiCad project, routed by the author |
 | `fpga/rtl/` | Gateware |
 | `fpga/sim/` | Icarus Verilog testbenches (`make sim`) |
+| `fpga/hosttest/` | Tests and tools that run on the Sun, and the serial-console helper |
 | `fpga/README.md` | Build, load, flash and bring-up steps |

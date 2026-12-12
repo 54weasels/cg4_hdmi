@@ -5,54 +5,102 @@ Target: Tang Nano 20K (GW2AR-LV18QN88C8/I7). Spec: `../docs/architecture.md`.
 ```
 make            # bitstream -> build/cg4_hdmi.fs (yosys + nextpnr-himbaechel + apicula)
 make load       # program SRAM (volatile) over the module's USB
-make flash      # program the module's flash
-make sim        # all testbenches (Icarus Verilog)
+make flash      # program the module's flash, then read it back
+make sim        # all testbenches (Icarus Verilog); make -C sim DUMP=1 ... also writes VCDs
 ```
 The toolchain is OSS CAD Suite, expected at `~/Documents/oss-cad-suite` (override with `OSS=.../bin`).
+Each build stamps its date and time into `build/build_id.vh`. The Sun can read the stamp back
+with `hosttest/cg4dbg`.
+
+## Status
+
+The card works in a Sun 3/60 under SunOS 4.1, verified 2026-12-11 with build 12111840:
+- boot PROM console and OpenWindows display without artifacts;
+- `cg4test` and `cg4seq` pass on every region;
+- `cg4dbg test` finds the video path right.
+
+The tools are described in `hosttest/README.md`. How each problem was found is in
+`../docs/build-history.md`, section 14.
 
 ## Modules
 
 | File | What |
 |---|---|
-| `rtl/top.v` | PLLs (81 MHz system/SDRAM; TMDS PLL reprogrammed per mode), resets, pins, status LED |
+| `rtl/top.v` | PLLs (81 MHz system/SDRAM, its clock pin 90° ahead; TMDS PLL reprogrammed per mode), resets, pins, status LED |
 | `rtl/ws2812.v` | on-board RGB status LED driver |
-| `rtl/cg4_core.v` | wires everything together; power-up test-pattern fill |
-| `rtl/p4_decode.v` | U1005 region/DSACK decode, U1008-U1010 byte lanes (decompiled fuse maps) |
-| `rtl/p4_bus.v` | P4 slave sequencer for the multiplexed FD bus (U1-U8) |
+| `rtl/cg4_core.v` | wires everything together; power-up test-pattern fill; bench debug registers |
+| `rtl/p4_decode.v` | U1005 region/DSACK decode, U1008-U1009 byte lanes (decompiled fuse maps), textbook plane lanes |
+| `rtl/p4_bus.v` | P4 slave sequencer for the multiplexed FD bus (U1-U8); Bt458 register select for both layouts |
 | `rtl/bt458.v` | full Bt458: ADDR + R/G/B counter, palette, overlays, masks, command, test, pixel path |
 | `rtl/sdram.v` | in-package SDRAM: host port (word, byte enables) + video burst port, refresh |
-| `rtl/video.v` | 4 output modes, scaler, line prefetch, pixel unpack, V.INTY-, blink tick |
+| `rtl/video.v` | 4 output modes, scaler, line prefetch, pixel unpack, V.INTY-, blink tick, debug capture |
 | `rtl/hdmi_tx.v` | TMDS encoders, OSER10, TLVDS_OBUF (DVI signalling) |
 | `cg4_hdmi.cst` / `.sdc` | pins (from `tools/design.py`) and clock constraints |
 
-Last build: 1901 LUT4 (9%), 1226 DFF, 6 of 46 BSRAM, both rPLLs. Post-route maximum frequency:
-- clk: 85 MHz (target 81)
-- pclk: 81 MHz (target 72.9)
+Resources and timing in build 12111840:
+- 3045 LUT4 (14%), 2115 DFF, 6 of 46 BSRAM and both rPLLs;
+- clk reaches 138 MHz after routing, for 81 MHz needed;
+- pclk reaches 140 MHz, for 75.6 MHz needed (it is constrained at 108).
+
+## Where the trace and the Sun disagreed
+
+On each of these, the Sun's software or the bench test overruled the v1 netlist and the
+decompiled PALs. `../docs/architecture.md` section 1 has the details.
+
+- **Bt458 register select:** C0 = A11 | A2 and C1 = A10 | A3. This serves both the traced 0x400
+  spacing and the 4-byte `struct bt_regs` layout that Sun software uses.
+- **Overlay inputs:** OL0 = enable and OL1 = enable AND overlay. The trace has the planes the
+  other way round.
+- **Plane byte lanes:** these are textbook 16-bit port lanes. The decompiled U1010 term smeared
+  console text. `EXACT_PLANE_LANES = 1` in `p4_decode.v` restores it.
+
+## SDRAM read timing
+
+`RD_LAT = 3` in `rtl/sdram.v` was measured on the 3/60. It is not derived: the data of a READ
+issued at clock t is captured at t+3. The derivation (CL 2, plus the clock edge on which the
+SDRAM samples the command) gives t+4, and that is how it was built until 2026-12-11.
+
+At t+4, each capture in a video burst took the next READ's word, so the whole picture sat one
+word to the left. A single host read still came out right, because the released bus holds the
+last value. So every host test passed, and the bare-board test pattern couldn't show it either.
+
+Why the data arrives a clock early is not pinned down; the clock-pin phase after the ODDR is
+the suspect. `hosttest/cg4dbg` can move each port's capture by a clock from the Sun. If the clock
+or its phase ever changes, re-check with `cg4dbg test`.
 
 ## Testbenches (`sim/`)
 
 - **`tb_p4`**: a 68030 master with dynamic bus sizing, on a model of the board's buffers
   (U1-U8 with delays). It checks:
-  - port sizes and no response off-card
-  - 600 random accesses against a reference model
-  - Bt458 register semantics and the pixel path
-  - no FD contention
-  - DSACK and data released 15 ns after AS-
-- **`tb_core`**: the same host model on the whole core with a timing-checked SDRAM model. It
+  - port sizes and no response off-card;
+  - 600 random accesses against a reference model;
+  - Bt458 register semantics and the pixel path, in both register layouts (+0x400 spacing as
+    traced, and the +4 spacing of Sun's `struct bt_regs` with packed long accesses);
+  - no FD contention;
+  - DSACK and data released 15 ns after AS-.
+- **`tb_core`**: the same host model on the whole core, with a timing-checked SDRAM model. It
   programs the palette and overlays, writes a picture, and compares every pixel of the HDMI-side
-  output. It also checks readback during video, EN.VIDEO blanking, one V.INTY- per frame, no
-  line-fetch underrun and no SDRAM protocol violations.
+  output in all four modes. It also checks:
+  - readback during video;
+  - EN.VIDEO blanking and one V.INTY- per frame;
+  - no line-fetch underrun and no SDRAM protocol violations;
+  - the debug registers.
+
+  The model's clock lags the controller's by 3 ns, which gives the latency measured on the
+  bench. `iverilog ... "-DDBG_CTL=8'h0A"` starts it with the old capture point. That reproduces
+  the 3/60's broken picture and fails.
 - **`tb_tmds`**: decodes the encoder output back and checks the control codes and DC balance.
 
 ## Bench bring-up on a bare Nano 20K
 
 No carrier is needed. The FD/AS/DS pins have internal pull-ups, so the bus reads as idle.
 After `make load` the HDMI output should show 1152x900 at 60 Hz with an XOR test pattern
-(power-up fill and grey palette). That confirms the PLLs, the SDRAM, the line fetch and HDMI.
-The pattern is replaced by the host's own picture once the card is in a Sun.
+(power-up fill and grey palette). That confirms the PLLs, the SDRAM, the line fetch and HDMI,
+but not the exact word alignment of the fetch (see above). The pattern is replaced by the host's
+own picture once the card is in a Sun.
 
-**Verified 2026-11-28 on a bare Nano 20K:** XOR pattern shown correctly at 1152x900 60 Hz with
-LED1 steady. So the PLLs, the SDRAM at 81 MHz with RD_LAT = 4, the line fetch and HDMI all work on hardware.
+Before putting the module in a Sun, write the gateware to flash with `make flash`. Otherwise
+it boots Sipeed's demo, whose LED chaser drives the shared buffer-enable pins and hangs the host.
 
 ## Output modes (MODE jumpers, J5.13 = pin 86 = MODE0, J5.19 = pin 53 = MODE1; GND = 0)
 
@@ -82,6 +130,8 @@ LED1 steady. So the PLLs, the SDRAM at 81 MHz with RD_LAT = 4, the line fetch an
 
 ## Known limits / to do
 
+- **SDRAM timing margin:** unmeasured. Measuring it would take sweeping the clock-pin phase
+  from the Sun (dynamic PLL phase) and watching `cg4dbg test`.
 - **x1.2 scaling:** nearest-neighbour, so every 5th pixel and every 5th line is doubled. A
   filtered scaler would need two source lines and a second palette read port.
 - **Frame rate:** in the 30 and 50 Hz modes, V.INTY- and the Bt458 blink rate follow the output
@@ -90,5 +140,6 @@ LED1 steady. So the PLLs, the SDRAM at 81 MHz with RD_LAT = 4, the line fetch an
   active part of the last line of a 1504x937 frame at 92.94 MHz, which is 66 Hz).
   `tb_core` checks the width.
 - **INIT- (P4 b30):** unconnected on the original card, so it is ignored here too.
-- **Bus timing:** the host waits 0.2-0.4 µs per access, plus up to one video burst (about 0.5 µs)
-  when SDRAM is busy.
+- **Bus timing:** the host waits 0.3-0.9 µs per access in simulation. The upper end is when it
+  meets a video burst or a refresh. Acknowledging writes as soon as the data is latched would
+  cut about a third.

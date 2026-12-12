@@ -74,7 +74,9 @@ module tb_p4;
 
     initial begin
         for (k = 0; k < 'h140000; k = k + 1) refm[k] = 0;
+`ifdef DUMP
         $dumpfile("tb_p4.vcd"); $dumpvars(0, tb_p4);
+`endif
         #100 rst = 0;
         #500;
 
@@ -118,9 +120,10 @@ module tb_p4;
         wr16(OVL + 2, 16'hA55A);     check(fb['h100000 >> 2][15:0], 16'hA55A, "overlay layout");
         wr8 (ENA + 1, 8'h3C);        check(fb['h120000 >> 2][23:16], 8'h3C, "enable layout");
 
-        // original U1010 behaviour: misaligned long to a plane also writes the even byte below
+        // misaligned long to a plane leaves the even byte below alone (the decompiled U1010
+        // wrote D31..24 into it; on the 3/60 that smeared console text, see p4_decode.v)
         wr16(OVL + 'h100, 16'h0000); wr32(OVL + 'h101, 32'hA1B2C3D4);
-        rd16(OVL + 'h100); check(r, 16'hA1A1, "U1010 quirk: even byte below gets D31..24");
+        rd16(OVL + 'h100); check(r, 16'h00A1, "misaligned plane long: byte below untouched");
 
         // ------------------------------------------------ Bt458
         // control registers via address register, no auto-increment
@@ -162,6 +165,26 @@ module tb_p4;
         rd8(DAC + 25'h1F000); check(r, 8'h04, "ADDR mirror at +0x1F000");
         rd8(DAC + 25'h1FC01); // omap mirror read (ADDR 4: invalid overlay -> 0)
         check(r, 8'h00, "invalid overlay address reads 0");
+
+        // Sun software layout (NetBSD sun3 struct bt_regs): addr/cmap/ctrl/omap at +0/+4/+8/+C,
+        // long accesses, packed R,G,B on the 3/60 (four byte cycles per long)
+        wr32(DAC + 'h0, 32'h06060606); rd32(DAC + 'h8);
+        check(r, 32'h43434343, "bt_regs: ctrl at +8 reads command");
+        wr32(DAC + 'h8, 32'h43434343);
+        wr32(DAC + 'h0, 32'h04040404); wr32(DAC + 'h8, 32'hFFFFFFFF);
+        wr32(DAC + 'h0, 32'h06060606); rd32(DAC + 'h8); check(r, 32'h43434343, "bt_regs: command 0x43");
+        wr32(DAC + 'h0, 32'h60606060);
+        wr32(DAC + 'h4, 32'hA0A1A2B0); wr32(DAC + 'h4, 32'hB1B2C0C1); wr32(DAC + 'h4, 32'hC2D0D1D2);
+        rd8(DAC + 'h0); check(r, 8'h64, "bt_regs: ADDR after 4 packed entries");
+        check(dac.pal_vid[8'h61], 24'hB0B1B2, "bt_regs: packed palette 0x61");
+        wr32(DAC + 'h0, 32'h60606060);
+        rd32(DAC + 'h4); check(r, 32'hA0A1A2B0, "bt_regs: packed read 1");
+        rd32(DAC + 'h4); check(r, 32'hB1B2C0C1, "bt_regs: packed read 2");
+        rd32(DAC + 'h4); check(r, 32'hC2D0D1D2, "bt_regs: packed read 3");
+        wr32(DAC + 'h0, 32'h01010101);
+        wr8(DAC + 'hC, 8'h11); wr8(DAC + 'hC, 8'h22); wr8(DAC + 'hC, 8'h33);
+        wr8(DAC + 'h0, 8'h01); rd8(DAC + 'hC); check(r, 8'h11, "bt_regs: omap at +C");
+        wr8(DAC + 'h0, 8'h00);
 
         // ------------------------------------------------ pixel path
         wr8(DA, 8'h01); wr8(DOM, 8'hFF); wr8(DOM, 8'h00); wr8(DOM, 8'h00);   // overlay 1 = red

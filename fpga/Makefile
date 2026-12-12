@@ -8,9 +8,11 @@ B       = build
 
 all: $(B)/cg4_hdmi.fs
 
+# build_id.vh: the stamp the Sun reads from the ID debug register (cg4_core), MMDDhhmm
 $(B)/top.json: $(RTL)
 	@mkdir -p $(B)
-	$(OSS)/yosys -q -l $(B)/yosys.log -p "read_verilog $(RTL); synth_gowin -family gw2a -top top -json $@"
+	echo "localparam [31:0] BUILD_ID = 32'h$$(date +%m%d%H%M);" > $(B)/build_id.vh
+	$(OSS)/yosys -q -l $(B)/yosys.log -p "read_verilog -I$(B) $(RTL); synth_gowin -family gw2a -top top -json $@"
 
 $(B)/pnr.json: $(B)/top.json cg4_hdmi.cst cg4_hdmi.sdc
 	$(OSS)/nextpnr-himbaechel --json $< --write $@ --device $(DEVICE) \
@@ -26,7 +28,7 @@ sim:
 load: $(B)/cg4_hdmi.fs
 	$(OSS)/openFPGALoader -b tangnano20k $<
 flash: $(B)/cg4_hdmi.fs
-	$(OSS)/openFPGALoader -b tangnano20k --write-flash $<
+	$(OSS)/openFPGALoader -b tangnano20k --write-flash --verify $<
 
 clean:
 	rm -rf $(B)

@@ -128,7 +128,8 @@
         for (j = 0; j < n; j = j + 1) refm[fbbyte(a + j)] = d >> (8 * (n - 1 - j));
     endtask
     // what the original card stores for one write bus cycle. Lane enables are written out
-    // from the U1008-U1010 fuse listings (not shared with the RTL).
+    // from the U1008-U1009 fuse listings (not shared with the RTL). Plane lanes are textbook
+    // 16-bit port lanes: U1010's extra A1 = 0 term was disproved on the 3/60 (see p4_decode.v).
     task ref_cycle(input [24:0] a, input [2:0] n, input [31:0] d);
         reg s0, s1, a0, a1; integer j;
         begin
@@ -138,7 +139,7 @@
                     if (j >= a[1:0] && j - a[1:0] < ((n == 0 || n == 4) ? 4 : n))
                         refm[fbbyte({a[24:2], 2'b00}) + j] = d[31 - 8*j -: 8];
             end else if (a[22]) begin                            // planes, 16-bit port, D31..16
-                if (!a0 || (!s0 && !a1) || (s1 && !a1)) refm[fbbyte({a[24:1], 1'b0})]     = d[31:24];
+                if (!a0)                                refm[fbbyte({a[24:1], 1'b0})]     = d[31:24];
                 if ( a0 || !s0 || s1)                   refm[fbbyte({a[24:1], 1'b0}) + 1] = d[23:16];
             end
         end
