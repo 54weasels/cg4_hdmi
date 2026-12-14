@@ -1,16 +1,26 @@
 # CG4-HDMI gateware
 
-Target: Tang Nano 20K (GW2AR-LV18QN88C8/I7). Spec: `../docs/architecture.md`.
+Target: Tang Nano 20K (GW2AR-LV18QN88C8/I7). Spec: `../docs/architecture.md` (CG4) and
+`../docs/cg6.md` (CG6, in progress).
+
+The board can carry one of two cards, chosen at build time. Both use the same pins, clocks,
+bus sequencer, SDRAM controller, RAMDAC and HDMI output (`rtl/common/`). Only the core differs:
+`rtl/cg4/` is the CG4, `rtl/cg6/` will be the CG6 (GX). `CARD` defaults to `cg4`.
 
 ```
-make            # bitstream -> build/cg4_hdmi.fs (yosys + nextpnr-himbaechel + apicula)
-make load       # program SRAM (volatile) over the module's USB
-make flash      # program the module's flash, then read it back
-make sim        # all testbenches (Icarus Verilog); make -C sim DUMP=1 ... also writes VCDs
+make                  # CG4 bitstream -> build/cg4/cg4_hdmi.fs (yosys + nextpnr-himbaechel + apicula)
+make CARD=cg6         # CG6 bitstream -> build/cg6/cg6_hdmi.fs (stops with a message until rtl/cg6 has a core)
+make load [CARD=...]  # program SRAM (volatile) over the module's USB
+make flash [CARD=...] # program the module's flash, then read it back
+make sim              # all testbenches (Icarus Verilog); make -C sim DUMP=1 ... also writes VCDs
+make clean [CARD=...] # removes build/<card> only
 ```
 The toolchain is OSS CAD Suite, expected at `~/Documents/oss-cad-suite` (override with `OSS=.../bin`).
-Each build stamps its date and time into `build/build_id.vh`. The Sun can read the stamp back
-with `hosttest/cg4dbg`.
+Each build stamps its date and time into `build/<card>/build_id.vh`. The Sun can read the CG4's
+stamp back with `hosttest/cg4dbg`.
+
+`build/cg4_hdmi.fs` and the other files directly in `build/` are build 12111840, the image
+verified on the 3/60 on 2026-12-11, kept as it was committed. New builds go to `build/<card>/`.
 
 ## Status
 
@@ -26,16 +36,19 @@ The tools are described in `hosttest/README.md`. How each problem was found is i
 
 | File | What |
 |---|---|
-| `rtl/top.v` | PLLs (81 MHz system/SDRAM, its clock pin 90° ahead; TMDS PLL reprogrammed per mode), resets, pins, status LED |
-| `rtl/ws2812.v` | on-board RGB status LED driver |
-| `rtl/cg4_core.v` | wires everything together; power-up test-pattern fill; bench debug registers |
-| `rtl/p4_decode.v` | U1005 region/DSACK decode, U1008-U1009 byte lanes (decompiled fuse maps), textbook plane lanes |
-| `rtl/p4_bus.v` | P4 slave sequencer for the multiplexed FD bus (U1-U8); Bt458 register select for both layouts |
-| `rtl/bt458.v` | full Bt458: ADDR + R/G/B counter, palette, overlays, masks, command, test, pixel path |
-| `rtl/sdram.v` | in-package SDRAM: host port (word, byte enables) + video burst port, refresh |
-| `rtl/video.v` | 4 output modes, scaler, line prefetch, pixel unpack, V.INTY-, blink tick, debug capture |
-| `rtl/hdmi_tx.v` | TMDS encoders, OSER10, TLVDS_OBUF (DVI signalling) |
-| `cg4_hdmi.cst` / `.sdc` | pins (from `tools/design.py`) and clock constraints |
+| `rtl/common/top.v` | PLLs (81 MHz system/SDRAM, its clock pin 90° ahead; TMDS PLL reprogrammed per mode), resets, pins, status LED; instantiates the card's core |
+| `rtl/common/ws2812.v` | on-board RGB status LED driver |
+| `rtl/common/p4_bus.v` | P4 slave sequencer for the multiplexed FD bus (U1-U8), card-independent: the card supplies the decode and answers a request port |
+| `rtl/common/p4_lanes.v` | byte lanes of a 32-bit port (U1008-U1009 decompiled; the textbook 68020 table) |
+| `rtl/common/bt458.v` | full Bt458: ADDR + R/G/B counter, palette, overlays, masks, command, test, pixel path |
+| `rtl/common/sdram.v` | in-package SDRAM: host port (word, byte enables) + video burst port, refresh |
+| `rtl/common/video.v` | 4 output modes, scaler, line prefetch, pixel unpack, V.INTY-, blink tick, debug capture (today with the CG4's planes) |
+| `rtl/common/hdmi_tx.v` | TMDS encoders, OSER10, TLVDS_OBUF (DVI signalling) |
+| `rtl/cg4/cg4_core.v` | the CG4: wires everything together; power-up test-pattern fill; bench debug registers |
+| `rtl/cg4/cg4_bus.v` | the CG4's regions on the shared sequencer: colour, planes and Bt458 ports; Bt458 register select for both layouts |
+| `rtl/cg4/cg4_decode.v` | U1005 region/DSACK decode, U1008-U1010 byte lanes (decompiled fuse maps), textbook plane lanes |
+| `rtl/cg6/` | the CG6 (GX), to come: see `rtl/cg6/README.md` |
+| `cg4_hdmi.cst` / `.sdc` | pins (from `tools/design.py`) and clock constraints, for every card |
 
 Resources and timing in build 12111840:
 - 3045 LUT4 (14%), 2115 DFF, 6 of 46 BSRAM and both rPLLs;
@@ -52,11 +65,11 @@ decompiled PALs. `../docs/architecture.md` section 1 has the details.
 - **Overlay inputs:** OL0 = enable and OL1 = enable AND overlay. The trace has the planes the
   other way round.
 - **Plane byte lanes:** these are textbook 16-bit port lanes. The decompiled U1010 term smeared
-  console text. `EXACT_PLANE_LANES = 1` in `p4_decode.v` restores it.
+  console text. `EXACT_PLANE_LANES = 1` in `rtl/cg4/cg4_decode.v` restores it.
 
 ## SDRAM read timing
 
-`RD_LAT = 3` in `rtl/sdram.v` was measured on the 3/60. It is not derived: the data of a READ
+`RD_LAT = 3` in `rtl/common/sdram.v` was measured on the 3/60. It is not derived: the data of a READ
 issued at clock t is captured at t+3. The derivation (CL 2, plus the clock edge on which the
 SDRAM samples the command) gives t+4, and that is how it was built until 2026-12-11.
 
@@ -69,6 +82,9 @@ the suspect. `hosttest/cg4dbg` can move each port's capture by a clock from the 
 or its phase ever changes, re-check with `cg4dbg test`.
 
 ## Testbenches (`sim/`)
+
+`sim/common/` holds the 68030 host and board model (`p4_sig.vh`, `p4_host.vh`), the SDRAM model
+and `tb_tmds`; `sim/cg4/` the CG4's benches. The CG6's will go in `sim/cg6/`.
 
 - **`tb_p4`**: a 68030 master with dynamic bus sizing, on a model of the board's buffers
   (U1-U8 with delays). It checks:

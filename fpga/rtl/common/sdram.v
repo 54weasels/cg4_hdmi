@@ -19,7 +19,8 @@
 // Mode register: burst length 1, CL 2. A burst is a READ every clock within one open row,
 // the last one with auto-precharge.
 //
-// Ports, one transfer at a time. Priority: refresh > A > B.
+// Ports, one transfer at a time. Priority: refresh > A > B, except that with B_WAIT a B request
+// that has waited B_WAIT clocks goes before A.
 //   A: single 32-bit word with byte enables (host accesses from p4_bus)
 //   B: read burst of 1..32 words that must not cross a 256-word row (video line fetch)
 // Word address w[18:0]: column = w[7:0], bank = w[9:8], row = w[18:10].
@@ -32,7 +33,20 @@ module sdram #(
     parameter T_RC    = 6,               // ACT -> ACT
     parameter T_WR    = 2,               // last write -> precharge
     parameter T_RFC   = 7,               // REFRESH -> next command
-    parameter REFI    = 7 * CLK_MHZ      // 7 us between refreshes (spec: 4096 per 64 ms)
+    parameter REFI    = 7 * CLK_MHZ,     // 7 us between refreshes (spec: 4096 per 64 ms)
+    // 0 (CG4): A always first. Its only A client is the host, which leaves gaps.
+    // N (CG6): the drawing engine shares A and asks again within two clocks of each word, so
+    //   with A always first a long blit or fill starved the video fetch for its whole length:
+    //   on the 3/60 the screen flickered at every console scroll (2026-12-13; tb_cg6 measures a
+    //   3658-clock fetch for an 1458-clock line). With N, each burst of a line fetch waits at
+    //   most N clocks plus about 54 (the A access under way, the burst), so the 9 bursts of an
+    //   18 us line (1458 clocks, 1152x900, the tightest mode) take at most about 9N + 490.
+    //   cg6_core uses 64: at most about 1066 on paper, 727 measured under a full-width blit.
+    //   The cost: an engine command that meets a line fetch runs longer, and a FONT write
+    //   held behind it waits up to 6.0 us (2.85 us with A always first; 4.4 us with 90). The
+    //   3/60's bus timeout is not documented; the Sun-3 architecture manual gives the VMEbus
+    //   at least 100 us. Strict turns (one A access between bursts) held writes 6.8 us.
+    parameter B_WAIT = 0
 ) (
     input  wire        clk,
     input  wire        clk_sd,           // clk shifted in phase, for the SDRAM clock pin only
@@ -109,6 +123,12 @@ module sdram #(
                  dbg_blat == 2'd2 ? rd_pipe_b[RD_LAT+1] : rd_pipe_b[RD_LAT];
     localparam T_TAIL = RD_LAT + 2 + T_RP; // after a READ: its data is in, even with a switch at 2
     reg        a_pend, a_pend_we;        // request latched until served
+    reg [7:0]  b_age;                    // B_WAIT: clocks the B request has waited
+    wire       b_due = B_WAIT != 0 && b_req && b_age >= B_WAIT;
+
+    always @(posedge clk)
+        if (rst || !b_req || b_start) b_age <= 8'd0;
+        else if (b_age != 8'hFF) b_age <= b_age + 1'b1;
 
     always @(posedge clk) begin
         if (rst) refi_cnt <= 0;
@@ -163,7 +183,7 @@ module sdram #(
             S_IDLE: if (rc_cnt >= T_RC - 1) begin
                 if (ref_due) begin
                     cmd(C_REF); ref_due <= 1'b0; t <= T_RFC; st <= S_TAIL;
-                end else if (a_pend || a_req) begin
+                end else if ((a_pend || a_req) && !b_due) begin
                     cur <= a_addr;
                     cmd(C_ACT); O_sdram_ba <= a_addr[9:8]; O_sdram_addr <= {2'b00, a_addr[18:10]};
                     rc_cnt <= 0; t <= T_RCD - 1; st <= S_A_RW;

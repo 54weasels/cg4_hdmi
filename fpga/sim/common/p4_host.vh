@@ -45,13 +45,16 @@
             A = a; {SIZ1, SIZ0} = nbytes[1:0]; WRITE_N = ~wr; CS3_N = ~cs;
             #10 AS_N = 0;
             if (wr) begin hd = wdat; hd_oe = 1; #25 DS_N = 0; end else DS_N = 0;
+            // no DSACK in 10 us: nothing answers. The 3/60's own timeout is not documented (the
+            // Sun-3 architecture manual gives the VMEbus at least 100 us); the CG6 holds a FONT
+            // write behind a font row up to about 6 us when the row meets a video line fetch.
             to = 0;
-            while (DSACK0_N !== 1'b0 && DSACK1_N !== 1'b0 && to < 3000) begin #1 to = to + 1; end
-            if (to < 3000) begin
+            while (DSACK0_N !== 1'b0 && DSACK1_N !== 1'b0 && to < 10000) begin #1 to = to + 1; end
+            if (to < 10000) begin
                 if (wr) begin if (to > wmax) wmax = to; if (to < wmin) wmin = to; end
                 else    begin if (to > rmax) rmax = to; if (to < rmin) rmin = to; end
             end
-            port = (to >= 3000) ? 0 :
+            port = (to >= 10000) ? 0 :
                    (DSACK0_N === 1'b0 && DSACK1_N === 1'b0) ? 4 :
                    (DSACK1_N === 1'b0) ? 2 : 1;
             #30 rdata_bus = D;                             // ~ one CPU clock after DSACK

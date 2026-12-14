@@ -1,6 +1,9 @@
 `timescale 1ns/1ps
-// top.v - CG4-HDMI on Tang Nano 20K (GW2AR-LV18QN88C8/I7).
-// Pin map: ../../docs/architecture.md section 2.2, ../cg4_hdmi.cst.
+// top.v - the CG4-HDMI board on a Tang Nano 20K (GW2AR-LV18QN88C8/I7), for every card.
+// Pin map: ../../../docs/architecture.md section 2.2, ../../cg4_hdmi.cst.
+//
+// The card is chosen at build time (Makefile CARD=cg4|cg6): CARD_CG6 defined builds the CG6
+// (rtl/cg6/cg6_core.v), otherwise the CG4 (rtl/cg4/cg4_core.v). Both cores have the same ports.
 //
 // Clocks: 27 MHz in, then
 //   rPLL A: 81 MHz      system, P4 sequencer, SDRAM
@@ -103,7 +106,11 @@ module top (
 
     wire [7:0] r, g, b;
     wire       de, hs, vs, bus_busy, sdram_ready, underrun;
+`ifdef CARD_CG6
+    cg6_core core (
+`else
     cg4_core core (
+`endif
         .clk(clk), .clk_sd(clk_sd), .rst(rst), .pclk(pclk), .prst(prst), .mode(mode_p2),
         .as_in(as_in), .ds_in(ds_in), .fd_i(fd), .fd_o(fd_o), .fd_oe(fd_oe),
         .n_oe_al(n_oe_al), .n_oe_ah(n_oe_ah), .n_oe_dl(n_oe_dl), .n_oe_dh(n_oe_dh),

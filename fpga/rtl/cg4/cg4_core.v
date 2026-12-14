@@ -51,7 +51,7 @@ module cg4_core #(
     wire [1:0]  dac_c;
     wire [7:0]  dac_wdata, dac_rdata;
 
-    p4_bus bus (
+    cg4_bus bus (
         .clk(clk), .rst(rst), .as_in(as_in), .ds_in(ds_in),
         .fd_i(fd_i), .fd_o(fd_o), .fd_oe(fd_oe),
         .n_oe_al(n_oe_al), .n_oe_ah(n_oe_ah), .n_oe_dl(n_oe_dl), .n_oe_dh(n_oe_dh),
@@ -105,7 +105,7 @@ module cg4_core #(
             if (mem_req) begin host_pend <= 1'b1; fill_on <= 1'b0; end
             if (a_ack && !owner_host) fill_busy <= 1'b0;
             if ((host_pend || mem_req) && !fill_busy && !a_req && !dbg_go) begin
-                // forward the host request (its fields are held by p4_bus until mem_ack)
+                // forward the host request (its fields are held by cg4_bus until mem_ack)
                 host_pend <= 1'b0;
                 if (dbg_hit) dbg_go <= 1'b1;
                 else begin owner_host <= 1'b1; a_req <= 1'b1; end
@@ -141,7 +141,8 @@ module cg4_core #(
     wire       vde, ftick, win;
     video #(.SIM(SIM), .INTY_CLKS(INTY_CLKS)) vid (
         .pclk(pclk), .prst(prst), .mode(mode), .p(vp), .ol(vol), .de(vde), .hs_o(hs), .vs_o(vs), .de_o(win),
-        .frame_tick(ftick), .inty_n(inty_n), .en_video(en_video),
+        .frame_tick(ftick), .vblank(), .src_x(), .src_y(), .src_in(), .ol_in(2'b00),
+        .inty_n(inty_n), .en_video(en_video),
         .clk(clk), .rst(rst | ~sdram_ready), .b_req(b_req), .b_addr(b_addr), .b_len(b_len),
         .b_start(b_start), .b_valid(b_valid), .b_rdata(b_rdata), .underrun(underrun),
         .dbg_farm(dbg_farm), .dbg_fline(dbg_fsel[25:16]), .dbg_fidx(dbg_fsel[8:0]),

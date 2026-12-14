@@ -16,6 +16,7 @@ Working in a Sun 3/60 under SunOS 4.1: the boot PROM console and OpenWindows dis
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | the spec: host-visible behaviour, board, pin map, mechanics, gateware outline |
 | [docs/build-history.md](docs/build-history.md) | how it was designed and brought up |
+| [docs/cg6.md](docs/cg6.md) | the CG6 (GX) the same board can become: requirements, sources, plan (in progress) |
 | `tools/`, `hw/` | netlist source and generators; the routed KiCad project and fabrication files |
 | [fpga/](fpga/README.md) | gateware, testbenches, build and flash |
 | [fpga/hosttest/](fpga/hosttest/README.md) | test programs that run on the Sun |

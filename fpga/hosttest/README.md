@@ -33,7 +33,7 @@ A clean card gives:
 ## cg4dbg and the debug registers
 
 The gateware answers in the last 64 bytes of the overlay window (mmap offset `0x1FFC0`). That
-memory lies past the visible plane, and the registers are described in `../rtl/cg4_core.v`.
+memory lies past the visible plane, and the registers are described in `../rtl/cg4/cg4_core.v`.
 
 ```
 ./cg4dbg               build stamp and switches, e.g. "build 12-11 18:40 (id 12111840)"
@@ -41,7 +41,7 @@ memory lies past the visible plane, and the registers are described in `../rtl/c
 ./cg4dbg test [LINE]   check the video path on one source line (default 100)
 ```
 
-- **Build stamp.** `make` writes the date and time of each build into `../build/build_id.vh`.
+- **Build stamp.** `make` writes the date and time of each build into `../build/cg4/build_id.vh`.
   Reading it back is the way to confirm which image a flash left running.
 - **Switches.** These move the SDRAM read capture by a clock. In each field, 0 = normal,
   1 = a clock earlier, 2 = a clock later:

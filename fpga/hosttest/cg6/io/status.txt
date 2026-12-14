@@ -1,0 +1,17 @@
+i w 100 ff w 104 0 w 10c ff w 110 ffffffff w c0 0 w c4 0 w d0 0 w d4 0 w e0 200 w e4 100 w f0 25f w f4 14f
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 904 64 w 900 ffffb1e0 w 904 1f4 w 900 7d0 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 8c4 64 w 8c0 ffffb1e0 w 8c4 64 w 8c0 7d0 w 8c4 1f4 w 8c0 7d0 w 8c4 1f4 w 8c0 ffffb1e0 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 8c4 64 w 8c0 fffffc18 w 8c4 5a w 8c0 7d0 w 8c4 1f4 w 8c0 7d0 w 8c4 1fe w 8c0 fffffc18 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 8c4 64 w 8c0 ffffb1e0 w 8c4 5a w 8c0 7d0 w 8c4 1f4 w 8c0 7d0 w 8c4 1fe w 8c0 ffffb1e0 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 844 128 w 840 fffffc18 w 844 128 w 840 898 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 844 fffffc18 w 840 230 w 844 5dc w 840 230 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 844 122 w 840 fffffc18 w 844 5dc w 840 258 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 804 fffffc18 w 800 226 w 884 fffffc18 w 880 23a w 884 5dc w 880 230 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 804 10e w 800 226 w 884 10e w 880 23a w 884 5dc w 880 230 g i r 4 d 512 256 96 80 0
+f 512 256 96 80 0 w 108 a980ff00 w 4 14aac0 w 8c4 fffffb50 w 8c0 21c w 8c4 fffffb50 w 8c0 244 w 8c4 5dc w 8c0 244 w 8c4 5dc w 8c0 21c g i r 4 d 512 256 96 80 0
+f 512 256 4 1 0 w 4 14aac0 r 4 w 808 7 r 4 w 808 9 r 4
+f 512 256 4 1 0 w 4 14aac0 r 4 w 848 7 r 4 w 848 9 r 4
+f 512 256 4 1 0 w 4 14aac0 r 4 w 888 7 r 4 w 888 9 r 4
+f 512 256 4 1 0 w 4 14aac0 r 4 w 8c8 7 r 4 w 8c8 9 r 4
+f 512 256 4 1 0 w 4 14aac0 r 4 w 908 7 r 4 w 908 9 r 4
+f 512 256 4 1 0 w 4 14aac0 r 4 w 818 7 r 4 w 818 9 r 4

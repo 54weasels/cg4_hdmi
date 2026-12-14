@@ -1,0 +1,16 @@
+rect regs, enclosing, out of range (expect HW, window filled)
+quad regs, enclosing rect slots, out of range
+quad regs, enclosing poly slots, x beyond band only
+quad regs, enclosing poly slots, out of range
+line, both ends beyond band in x, crossing the window
+line, both ends beyond band in y, crossing the window
+line, one end beyond in x, other beyond in y, crossing
+triangle beyond band above and below, crossing
+triangle beyond band below only (expect HW)
+quad beyond band above and below, x inside
+index after point z write
+index after line z write
+index after tri z write
+index after quad z write
+index after rect z write
+index after point rel z write

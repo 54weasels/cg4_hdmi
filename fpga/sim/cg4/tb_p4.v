@@ -1,4 +1,4 @@
-// tb_p4.v - host-transparency testbench for p4_bus + bt458.
+// tb_p4.v - host-transparency testbench for cg4_bus (p4_bus + cg4_decode) + bt458.
 //
 // Models:
 //   - a 68030 bus master with dynamic bus sizing (operand split per DSACK port size,
@@ -28,7 +28,7 @@ module tb_p4;
     wire dac_req, dac_we, dac_ack; wire [1:0] dac_c; wire [7:0] dac_wdata, dac_rdata;
     wire [15:0] FD;
 
-    p4_bus #(.SETTLE(2), .GAP(1)) bus (
+    cg4_bus #(.SETTLE(2), .GAP(1)) bus (
         .clk(clk), .rst(rst), .as_in(AS_N), .ds_in(DS_N), .fd_i(FD), .fd_o(fd_o), .fd_oe(fd_oe),
         .n_oe_al(n_oe_al), .n_oe_ah(n_oe_ah), .n_oe_dl(n_oe_dl), .n_oe_dh(n_oe_dh),
         .ck_l(ck_l), .ck_h(ck_h), .n_en_rd(n_en_rd), .n_en_dsk(n_en_dsk),

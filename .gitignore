@@ -40,3 +40,4 @@ __pycache__
 # Simulation outputs
 *.vcd
 *.vvp
+fpga/sim/vec/

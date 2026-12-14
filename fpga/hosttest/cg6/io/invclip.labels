@@ -1,0 +1,48 @@
+x-inv rect 560..600 rows 300..303
+x-inv rect 575..600 rows 300..303
+x-inv rect 578..600 rows 300..303
+x-inv rect 580..600 rows 300..303
+x-inv rect 581..600 rows 300..303
+x-inv rect 582..600 rows 300..303
+x-inv rect 560..575 rows 300..303
+x-inv rect 560..572 rows 300..303
+x-inv rect 560..570 rows 300..303
+x-inv rect 560..569 rows 300..303
+x-inv rect 572..578 rows 300..303
+x-inv rect 571..571 rows 300..303
+x-inv rect 585..590 rows 300..303
+x-inv rect 550..560 rows 300..303
+x-inv rect 560..600 nonovl
+x-inv rect 578..600 nonovl
+x-inv point 565
+x-inv point 570
+x-inv point 575
+x-inv point 581
+x-inv point 585
+x-inv line horiz 560..600
+x-inv line horiz 575..600
+x-inv line diag (560,280)-(600,320)
+x-inv tri (516,276)(600,276)(600,303)
+y-inv rect x 540..560 rows 280..285
+y-inv rect x 540..560 rows 280..295
+y-inv rect x 540..560 rows 280..299
+y-inv rect x 540..560 rows 280..300
+y-inv rect x 540..560 rows 280..310
+y-inv rect x 540..560 rows 295..297
+y-inv rect x 540..560 rows 295..310
+y-inv rect x 540..560 rows 299..310
+y-inv rect x 540..560 rows 300..310
+y-inv rect x 540..560 rows 301..310
+y-inv rect x 540..560 rows 291..293
+y-inv rect x 540..560 rows 289..291
+y-inv rect x 540..560 rows 305..310
+y-inv rect rows 280..310 nonovl
+y-inv rect rows 295..310 nonovl
+y-inv tri (530,270)(590,280)(550,320)
+y-inv line (530,270)-(590,320)
+y-inv point y 285
+y-inv point y 295
+y-inv point y 300
+y-inv point y 305
+xy-inv rect (560,280)-(600,310)
+xy-inv rect (575,295)-(578,297)

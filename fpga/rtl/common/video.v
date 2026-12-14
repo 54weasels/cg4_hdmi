@@ -14,9 +14,11 @@
 //
 // Frame-buffer layout (SDRAM word addresses, big-endian, as written by p4_bus):
 //   colour  0x00000 + y*288   1 byte per pixel, pixel 0 = bits 31..24
-//   overlay 0x40000 + y*36    1 bit per pixel,  pixel 0 = bit 31
+//   overlay 0x40000 + y*36    1 bit per pixel,  pixel 0 = bit 31     (PLANES = 1 only)
 //   enable  0x48000 + y*36
-// Bt458 inputs: P = colour, OL0 = enable, OL1 = enable & overlay.
+// Bt458 inputs (PLANES = 1, the CG4): P = colour, OL0 = enable, OL1 = enable & overlay.
+// PLANES = 0 (the CG6): only the colour plane is fetched; OL comes from the card (ol_in, its
+// hardware cursor), computed from src_x/src_y/src_in and registered once by the card.
 //   The v1 trace has the two planes the other way round (OL0 = overlay). Sun software needs this
 //   order: with the enable plane at all ones the console shows overlay colours 1/3 whatever the
 //   colour plane holds, and clearing the enable plane (OpenWindows) hides the console entirely.
@@ -29,7 +31,8 @@
 `default_nettype none
 module video #(
     parameter SIM = 0,                            // 1: short frames (vertical only) for simulation
-    parameter INTY_CLKS  = 920                    // V.INTY- width in pclk cycles (~12.4 us, see below)
+    parameter INTY_CLKS  = 920,                   // V.INTY- width in pclk cycles (~12.4 us, see below)
+    parameter PLANES     = 1                      // 1: colour + overlay + enable (CG4); 0: colour only
 ) (
     // ---------------- pixel clock domain
     input  wire        pclk,
@@ -42,6 +45,11 @@ module video #(
     output wire        vs_o,
     output wire        de_o,                      // HDMI display window, aligned like hs_o/vs_o
     output reg         frame_tick,                // end of the image: Bt458 blink timebase
+    output wire        vblank,                    // outside the image vertically (level)
+    output wire [10:0] src_x,                     // source pixel of the current output pixel
+    output wire [9:0]  src_y,                     //   (stage 0; the card registers ol_in from these)
+    output wire        src_in,                    //   inside the 1152x900 image
+    input  wire [1:0]  ol_in,                     // PLANES = 0: overlay inputs, one stage after src_*
     output reg         inty_n,                    // V.INTY-
     input  wire        en_video,                  // from p4_bus (other domain), blanks if 0
 
@@ -74,7 +82,7 @@ module video #(
     localparam SRC_W = 1152;
     localparam CW = SRC_W / 4;                    // colour words per line (288)
     localparam PW = SRC_W / 32;                   // plane words per line (36)
-    localparam LW = CW + 2 * PW;                  // words fetched per line
+    localparam LW = PLANES ? CW + 2 * PW : CW;    // words fetched per line
 
     // ================================================================ mode table (pclk)
     // x_end/y_end are the first position after the image; only equality compares are used
@@ -167,6 +175,7 @@ module video #(
         end
     end
     wire act = act_h & act_v;
+    assign vblank = ~win_v;
 
     // vertical DDA, run on the last pixel of line vc: cur_sy becomes the source line of the
     // line about to start (vc+1), nxt_sy that of the one after (vc+2). When that source
@@ -203,6 +212,9 @@ module video #(
         else if (acc_h + num >= den) begin sx <= sx + 1'b1; acc_h <= acc_h + num - den; end
         else acc_h <= acc_h + num;
     end
+    assign src_x  = sx;
+    assign src_y  = cur_sy;
+    assign src_in = win_h & win_v;
 
     // end of image: V.INTY- and the Bt458 blink timebase.
     // Original (U1001/U1004 decoded): V.CLK = pixel clock / 16, line = 94 V.CLK (1504 px), frame
@@ -249,7 +261,7 @@ module video #(
             2'd2: p <= cw_q[15:8];
             2'd3: p <= cw_q[7:0];
         endcase
-        ol <= {ow_q[31 - x1] & ew_q[31 - x1], ew_q[31 - x1]};
+        ol <= PLANES ? {ow_q[31 - x1] & ew_q[31 - x1], ew_q[31 - x1]} : ol_in;
         de <= img1;
     end
     // HDMI syncs and window: 1 stage above + 1 + 3 in bt458
@@ -306,7 +318,8 @@ module video #(
                     hold <= 2'd2;
                     if (left == b_len) begin       // segment finished
                         seg <= seg + 1'b1;
-                        if (seg == 0)      begin addr <= 19'h40000 + {line, 5'd0} + {line, 2'd0}; left <= PW; end  // line * 36
+                        if (!PLANES)       done <= 1'b1;
+                        else if (seg == 0) begin addr <= 19'h40000 + {line, 5'd0} + {line, 2'd0}; left <= PW; end  // line * 36
                         else if (seg == 1) begin addr <= 19'h48000 + {line, 5'd0} + {line, 2'd0}; left <= PW; end
                         else done <= 1'b1;
                     end else begin

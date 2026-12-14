@@ -1,14 +1,14 @@
 `timescale 1ns/1ps
-// p4_decode.v - combinational replacement of the CG4 decode PALs.
+// cg4_decode.v - combinational replacement of the CG4 decode PALs.
 //
 // Equations are the decompiled fuse maps of the original card (see
 // docs/architecture.md section 1.1):
 //   U1005 (PAL16L8)  region select + DSACK port-size encoding
-//   U1008/U1009      byte lanes of the 32-bit colour port (68030 dynamic sizing)
+//   U1008/U1009      byte lanes of the 32-bit colour port (68030 dynamic sizing; ../common/p4_lanes.v)
 //   U1010            byte lanes of the two 16-bit plane ports
 // Lane numbering: lane[3] = D31..24, lane[2] = D23..16, lane[1] = D15..8, lane[0] = D7..0.
 `default_nettype none
-module p4_decode #(
+module cg4_decode #(
     // 1 = U1010 as decompiled: a misaligned word/long/3-byte write to a plane at A1:A0 = 01 also
     //     writes the even byte below it (with the 68030's duplicated D31..24 data).
     // 0 = textbook 68030 16-bit port byte enables (upper = !A0).
@@ -55,15 +55,13 @@ module p4_decode #(
     assign dsack1 = r_col | r_ovl | r_ena;
 
     // U1008/U1009: 32-bit port lanes
-    wire c3 = ~a0 & ~a1;
-    wire c2 = (a0 & ~a1) | (~siz0 & ~a1) | (siz1 & ~a1);
-    wire c1 = (~a0 & a1) | (siz1 & a0 & ~a1) | (~siz0 & ~siz1 & ~a1) | (siz0 & siz1 & ~a1);
-    wire c0 = (a0 & a1) | (siz1 & a1) | (~siz0 & ~siz1) | (siz0 & siz1 & a0);
+    wire [3:0] lane32;
+    p4_lanes l32 (.a(a), .siz1(siz1), .siz0(siz0), .lane(lane32));
     // U1010: 16-bit port lanes (D31..24 / D23..16)
     wire p3 = ~a0 | (EXACT_PLANE_LANES ? ((~siz0 & ~a1) | (siz1 & ~a1)) : 1'b0);
     wire p2 =  a0 | ~siz0 | siz1;
 
-    assign lane = r_col ? {c3, c2, c1, c0} :
+    assign lane = r_col ? lane32 :
                   (r_ovl | r_ena) ? {p3, p2, 2'b00} :
                   r_dac ? 4'b1000 : 4'b0000;
 endmodule

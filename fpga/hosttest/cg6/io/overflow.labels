@@ -1,0 +1,12 @@
+pt; rel x +7fffffff (x overflows +)
+pt; rel y +7fffffff (y overflows +)
+pt; rel x +7ffffd00 (no overflow)
+pt x 80000100; rel x 80000140: wraps to 576 (overflow -)
+pt x 80000100; rel x 80000100 no: -> ff..? check
+RASTEROFFX 7fffff00, abs pt x 200 (overflow)
+RASTEROFFY 7fffff00, abs pt y 200 (overflow)
+overflow draw, then a plain point: sticky?
+overflow write, no draw, then a plain point
+line: rel x overflow at the 2nd point
+tri: rel y overflow
+blit regs: x0 7fffffff + rel? (abs only) RASTEROFF overflow
