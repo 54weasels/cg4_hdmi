@@ -37,6 +37,10 @@
     // one bus cycle; returns port size (0 = no response), read data
     integer port;
     integer rmin = 99999, rmax = 0, wmin = 99999, wmax = 0;   // AS (write: DS) -> DSACK, ns
+    integer nlong = 0;                       // cycles answered after more than LONG_NS
+    localparam LONG_NS = 2500;
+    integer to_ns = 10000;                   // the host gives up (bus error) after this; 3200 = the 3/60
+    integer nberr = 0;                       // cycles given up
     reg [31:0] rdata_bus;
     task bus_cycle(input [24:0] a, input [2:0] nbytes, input wr, input [31:0] wdat, input cs);
         integer to; realtime t_as;
@@ -45,16 +49,18 @@
             A = a; {SIZ1, SIZ0} = nbytes[1:0]; WRITE_N = ~wr; CS3_N = ~cs;
             #10 AS_N = 0;
             if (wr) begin hd = wdat; hd_oe = 1; #25 DS_N = 0; end else DS_N = 0;
-            // no DSACK in 10 us: nothing answers. The 3/60's own timeout is not documented (the
-            // Sun-3 architecture manual gives the VMEbus at least 100 us); the CG6 holds a FONT
-            // write behind a font row up to about 6 us when the row meets a video line fetch.
+            // no DSACK in to_ns (10 us): nothing answers. The 3/60 itself gives up after about
+            // 3.2 us (64 CPU clocks in state S5: U107, docs/cg6.md), so a card must answer well
+            // before that: cycles over LONG_NS are counted (nlong).
             to = 0;
-            while (DSACK0_N !== 1'b0 && DSACK1_N !== 1'b0 && to < 10000) begin #1 to = to + 1; end
-            if (to < 10000) begin
+            while (DSACK0_N !== 1'b0 && DSACK1_N !== 1'b0 && to < to_ns) begin #1 to = to + 1; end
+            if (to >= to_ns) nberr = nberr + 1;
+            else begin
+                if (to > LONG_NS) nlong = nlong + 1;
                 if (wr) begin if (to > wmax) wmax = to; if (to < wmin) wmin = to; end
                 else    begin if (to > rmax) rmax = to; if (to < rmin) rmin = to; end
             end
-            port = (to >= 10000) ? 0 :
+            port = (to >= to_ns) ? 0 :
                    (DSACK0_N === 1'b0 && DSACK1_N === 1'b0) ? 4 :
                    (DSACK1_N === 1'b0) ? 2 : 1;
             #30 rdata_bus = D;                             // ~ one CPU clock after DSACK

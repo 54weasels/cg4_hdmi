@@ -243,8 +243,8 @@ module tb_cg6;
     reg vb_last = 0;
 
     // ---------------------------------------------------------------- the test
-    integer i, x, y, t0;
-    reg [31:0] v, fw;
+    integer i, x, y, t0, nb0, nl0, rm0;
+    reg [31:0] v, fw, fw2, fhc_v;
     initial begin
         `ifdef DUMP $dumpfile("tb_cg6.vcd"); $dumpvars(0, tb_cg6); `endif
         #200 rst = 0; #100 prst = 0;
@@ -319,11 +319,13 @@ module tb_cg6;
         wr32(Y3, 32'hFFFFFFF0); rd32(Y3); check(r, 32'hFFFFFFF0, "Y3");
         rd32(INCY); check(r, 1, "AUTOINCY (shadow)");
         rd32(PIXMASK); check(r, 32'hFFFFFFFF, "PIXELMASK (shadow)");
+        // a data register is 36 bits (M, E), as measured: INTRNL0 (VDC 0x8000) writes M[17:0],
+        // INTRNL1 (0xA000) M[31:18] and E; they read M and {M[31:4], E}
         wr32(TEC + 'h008, 32'h8000); wr32(TEC + 'h100, 32'hAAAA0000);
         wr32(TEC + 'h008, 32'hA000); wr32(TEC + 'h100, 32'h5555FFFF);
-        rd32(TEC + 'h100); check(r, 32'h5555FFFF, "TEC DATA00 bank 1");
+        rd32(TEC + 'h100); check(r, 32'h5556000F, "TEC DATA00 INTRNL1");
         wr32(TEC + 'h008, 32'h8000);
-        rd32(TEC + 'h100); check(r, 32'hAAAA0000, "TEC DATA00 bank 0");
+        rd32(TEC + 'h100); check(r, 32'h55560000, "TEC DATA00 INTRNL0");
         wr32(TEC + 'h008, 32'h0);
         rd32(STATUS); check(r & 32'h30000000, 0, "STATUS idle");
 
@@ -388,6 +390,23 @@ module tb_cg6;
             for (x = 0; x < 4; x = x + 1) ref_pix(602 + 4*i + x, 5, fw[31 - 8*x -: 8]);
         end
         idle; compare(0, 20, "colour8 font, autoincrement x");
+        // libpixrect's cg6_rop drawing a 1-bit image (SunView's cursor_demo and canvas_demo
+        // took bus errors here, 2026-12-14): each row X0, X1 = X0+31, Y0, then two FONT words
+        // (INCX 32), never waiting for the engine; XOR, so every word reads d. The 3/60 gives up
+        // on a cycle after about 3.2 us: no cycle may come near (nlong, checked at the end).
+        wr32(MISC, 32'h00040000);
+        set_rop(32'h00806666);
+        wr32(INCX, 32); wr32(INCY, 0);
+        for (i = 0; i < 64; i = i + 1) begin
+            wr32(X0, 378); wr32(X1, 409); wr32(Y0, 110 + i);
+            for (k = 0; k < 2; k = k + 1) begin
+                fw = 32'h9E3779B9 * (i * 2 + k + 1);
+                wr32(FONT, fw);
+                for (x = 0; x < 32; x = x + 1) ref_pix(378 + 32*k + x, 110 + i, {8{fw[31 - x]}});
+            end
+        end
+        idle; compare(110, 173, "1-bit image rows, back to back");
+        set_rop(32'h0080CCCC); wr32(INCX, 4);
         wr32(MISC, 32'h00040000);
 
         // ---- blits: overlapping, both directions (libpixrect: x1 = x0 + w)
@@ -470,7 +489,49 @@ module tb_cg6;
         compare(60, 107, "full-width blit");
         check(underrun, 0, "no video underrun during the long blit");
 
-        $display("bus: AS->DSACK read %0d..%0d ns, write %0d..%0d ns", rmin, rmax, wmin, wmax);
+        // ---- a cycle the CPU gives up on (the 3/60's bus timeout, about 3.2 us): the card must
+        //      end it without DSACK, so that the next cycle, whichever device it is for, gets its
+        //      own answer. A FONT write behind a busy engine and a waiting FONT is held this long.
+        $display("bus timeout");
+        rd32(FHC); fhc_v = r;
+        set_rop(32'h0180CCCC);                                    // s: ones (rect), the font bit
+        wr32(MISC, 32'h00040000);                                 // colour1
+        vtx(IRECT, 0, 180); vtx(IRECT, 1151, 199); go_draw;       // 20 whole rows, not waited for
+        wr32(X0, 100); wr32(X1, 131); wr32(Y0, 210); wr32(INCX, 32); wr32(INCY, 0);
+        fw = 32'hC3A5_0FF1; fw2 = 32'h1E2D_3C4B;
+        nb0 = nberr; nl0 = nlong; rm0 = rmax; to_ns = 3200;
+        wr32(FONT, fw);                                           // waits for the engine
+        wr32(FONT, fw2);                                          // held behind it: given up
+        check(nberr - nb0, 1, "the second FONT write timed out");
+        t0 = 0; ps = 0;
+        while (ps == 0 && t0 < 200) begin rd32(FHC); t0 = t0 + 1; end
+        check(r, fhc_v, "FHC read after a timed-out write (no stale DSACK)");
+        rd32(FHC); check(r, fhc_v, "FHC read again");
+        to_ns = 10000; nberr = nb0; nlong = nl0; rmax = rm0;     // those were meant
+        idle;
+        for (y = 180; y < 200; y = y + 1) ref_span(y, 0, 1151);
+        for (x = 0; x < 32; x = x + 1) begin                      // the card still did the write
+            ref_pix(100 + x, 210, {8{fw[31 - x]}}); ref_pix(132 + x, 210, {8{fw2[31 - x]}});
+        end
+        compare(180, 211, "after the timed-out write");
+        set_rop(32'h0080CCCC); wr32(INCX, 4);
+        // given up at every point of a read and of a write (4 ns steps): the cycles after must
+        // be right, and the card must not drive D or DSACK into them
+        nb0 = nberr; nl0 = nlong; rm0 = rmax; i = 0;
+        for (t0 = 150; t0 < 480; t0 = t0 + 4) begin
+            to_ns = t0; rd32(FHC); to_ns = 10000;
+            rd32(FHC); if (r !== fhc_v) begin i = i + 1; if (i < 4) $display("  read given up at %0d ns: FHC read %h", t0, r); end
+            to_ns = t0; wr32(X0, t0); to_ns = 10000;
+            wr32(Y0, t0 + 1); rd32(Y0); if (r !== t0 + 1) begin i = i + 1; if (i < 4) $display("  write given up at %0d ns: Y0 read %h", t0, r); end
+            rd32(FHC); if (r !== fhc_v) begin i = i + 1; if (i < 4) $display("  write given up at %0d ns: FHC read %h", t0, r); end
+        end
+        check(i, 0, "cycles after one given up at each point");
+        $display("  %0d cycles given up in the sweep", nberr - nb0);
+        nberr = nb0; nlong = nl0; rmax = rm0;
+
+        $display("bus: AS->DSACK read %0d..%0d ns, write %0d..%0d ns, %0d over %0d ns", rmin, rmax, wmin, wmax,
+                 nlong, LONG_NS);
+        if (nlong != 0) fail("bus cycles held past LONG_NS: the 3/60 times out at about 3.2 us");
         if (errors == 0) $display("PASS: tb_cg6 (%0t)", $time);
         else $display("FAIL: tb_cg6, %0d errors", errors);
         $finish;

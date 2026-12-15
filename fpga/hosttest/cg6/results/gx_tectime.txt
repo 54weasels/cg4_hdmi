@@ -1,0 +1,17 @@
+tectime: N 100000, best of 3, gettimeofday step 44 us
+case                           ns/iter   STATUS seen (value x count)
+read STATUS                        558    end 00018911
+write DATA60                       403    end 00018911
+3x2 int x                          651    end 00018911
+3x2 float x                        650    end 00018911
+3x2 float y,x                      740    end 00018911
+4x4 x                              911    end 00018911
+4x4 clip x                        1170    end 00018911
+4x4 VDC x                         1213    end 00018911
+4x4 div VDC clip x                1820    end 00018911
+4x4 div VDC clip z,w,y,x          2528    end 00018911
+3x2 x +st                         4099   00018911 x 300000  end 00018911
+4x4 div VDC clip x +st            5276   00018911 x 300000  end 00018911
+4x4 div VDC clip x poll           3088   0.00 BUSY polls/vertex, 0 gave up  end 00018911
+COMMAND1 1x1                       564    end 00018911
+COMMAND1 4x4                      1127    end 00018911

@@ -5,7 +5,7 @@
 //   p4_bus + cg6_decode   the P4 slave (all regions 32-bit ports)
 //   cg6_thc               FHC, THC: ID, video on, retrace interrupt, cursor registers
 //   cg6_fbc               FBC registers, vertex queue, command start
-//   cg6_tec               TEC registers (transform engine to come)
+//   cg6_tec               TEC: registers and the transform engine; autoload writes the FBC
 //   cg6_engine            drawing engine, an SDRAM client
 //   bt458                 the DAC: data on D31:24, C1:C0 = A3:A2, one component per access
 //   video (PLANES = 0) + cg6_cursor   colour plane scan-out with the THC cursor on OL1:OL0
@@ -14,7 +14,12 @@
 // written (BSRAM), unless its block answers the read itself (hit). Byte and word writes merge
 // into the shadow's word. ROM, DHC and ALT accesses are acknowledged; they read 0 (the ROM's
 // first word not 0x64: no colour logo, the PROM draws its monochrome one).
-// SDRAM port A is shared by the host's frame-buffer accesses (first) and the engine.
+// SDRAM port A is shared by the host's frame-buffer accesses (first) and the engine, whose
+// accesses are bursts of up to 32 words (sdram.v A_BURST): a host cycle held behind the engine
+// must end well inside the 3/60's bus timeout, about 3.2 us (docs/cg6.md). p4_bus ends a cycle
+// the CPU has given up on without DSACK (ABORT_SAFE).
+// While the TEC computes (after a COMMAND or an X write, both acknowledged at once), FBC and
+// TEC accesses wait; its autoload writes go to the FBC and the shadow like a host write.
 `default_nettype none
 module cg6_core #(
     parameter SDRAM_MHZ = 81,
@@ -65,7 +70,7 @@ module cg6_core #(
     reg         t_ack;
     reg  [31:0] t_rdata;
 
-    p4_bus seq (
+    p4_bus #(.ABORT_SAFE(1)) seq (           // the CG6 can hold a cycle: see p4_bus.v
         .clk(clk), .rst(rst), .as_in(as_in), .ds_in(ds_in),
         .fd_i(fd_i), .fd_o(fd_o), .fd_oe(fd_oe),
         .n_oe_al(n_oe_al), .n_oe_ah(n_oe_ah), .n_oe_dl(n_oe_dl), .n_oe_dh(n_oe_dh),
@@ -95,7 +100,9 @@ module cg6_core #(
     reg  [31:0] sh_q;
     reg         sh_we;
     wire [1:0]  pg = {q_fbc, t_addr[12]};              // 0 FHC, 1 THC, 2 FBC, 3 TEC
-    wire [10:0] sh_a = {pg, t_addr[11], t_addr[9:2]};
+    wire        iw;                                    // the TEC's autoload write
+    wire [11:2] al_off;
+    wire [10:0] sh_a = iw ? {2'b10, al_off[11], al_off[9:2]} : {pg, t_addr[11], t_addr[9:2]};
     reg  [31:0] mrg;
     integer shi;
     initial for (shi = 0; shi < 2048; shi = shi + 1) sh[shi] = 32'h0;   // as the BSRAM powers up
@@ -119,10 +126,12 @@ module cg6_core #(
     // SDRAM port A: host first, then the engine
     reg         a_req, a_own;                   // a_own: 1 = engine
     reg         h_pend;
-    wire        a_ack;
+    wire        a_ack, a_rvalid, a_wtake;
     wire [31:0] a_rdata;
     wire        e_req, e_we, e_busy, e_pick;
     wire [18:0] e_addr;
+    wire [5:0]  e_len;                          // the engine moves bursts (sdram A_BURST)
+    wire [5:0]  a_len   = a_own ? e_len : 6'd1;
     wire [31:0] e_wdata;
     wire [3:0]  e_be;
     reg         e_pend, a_busy;
@@ -138,29 +147,43 @@ module cg6_core #(
     endfunction
 
     localparam R_IDLE = 3'd0, R_SH = 3'd1, R_BLK = 3'd2, R_WAIT = 3'd3, R_DAC = 3'd4, R_MEM = 3'd5,
-               R_DONE = 3'd6;
+               R_DONE = 3'd6, R_IW = 3'd7;
     reg [2:0] rs;
+    reg       iw_done;
+    reg       t_pend;                                  // t_req (a strobe) not taken yet
+    reg [11:2] f_off;                                  // the FBC's request: the host's or autoload's
+    reg        f_we;
+    wire      tec_busy, al_req;
+    wire [31:0] al_wd;
+    assign iw = (rs == R_IW) || iw_done;
+    wire      al_ack = (rs == R_IW) && fbc_ack;
     always @(posedge clk) begin
         t_ack <= 1'b0; sh_we <= 1'b0; dac_req <= 1'b0;
+        iw_done <= (rs == R_IW) && fbc_ack;            // the shadow write, at the FBC address
+        if (t_req) t_pend <= 1'b1;
         thc_rq <= 1'b0; fbc_rq <= 1'b0; tec_rq <= 1'b0;
         a_req <= 1'b0;
         if (e_req) e_pend <= 1'b1;
-        if (rst) begin rs <= R_IDLE; h_pend <= 1'b0; e_pend <= 1'b0; a_busy <= 1'b0; a_own <= 1'b0; end
+        if (rst) begin rs <= R_IDLE; t_pend <= 1'b0; h_pend <= 1'b0; e_pend <= 1'b0; a_busy <= 1'b0; a_own <= 1'b0; end
         else begin
             // ---- host request dispatch
             case (rs)
-            R_IDLE: if (t_req) begin
+            R_IDLE: if (al_req && !iw_done) begin                         // autoload
+                mrg <= al_wd; f_off <= al_off; f_we <= 1'b1; fbc_rq <= 1'b1; rs <= R_IW;
+            end else if ((t_req || t_pend) && !(q_fbc && tec_busy)) begin
+                t_pend <= 1'b0;
                 if (q_dfb) begin h_pend <= 1'b1; rs <= R_MEM; end
                 else if (q_dac) begin dac_req <= 1'b1; rs <= R_DAC; end
                 else if (q_fhc || q_fbc) rs <= R_SH;
                 else begin t_rdata <= 32'h0; t_ack <= 1'b1; end          // ROM, DHC, ALT
             end
+            R_IW: if (fbc_ack) begin sh_we <= 1'b1; rs <= R_IDLE; end
             R_SH: rs <= R_BLK;                                            // shadow read
             R_BLK: begin
                 mrg <= merge(sh_q, t_wdata, t_lane);
                 if (q_fhc) thc_rq <= 1'b1;
                 else if (t_addr[12]) tec_rq <= 1'b1;
-                else fbc_rq <= 1'b1;
+                else begin fbc_rq <= 1'b1; f_off <= t_addr[11:2]; f_we <= t_we; end
                 rs <= R_WAIT;
             end
             R_WAIT: if (blk_ack) begin
@@ -207,7 +230,7 @@ module cg6_core #(
     wire [255:0] a_pattern;
     wire [3:0]  a_ax, a_ay;
     cg6_fbc fbc (
-        .clk(clk), .rst(rst), .rq(fbc_rq), .we(t_we), .off(t_addr[11:2]), .wd(mrg),
+        .clk(clk), .rst(rst), .rq(fbc_rq), .we(f_we), .off(f_off), .wd(mrg),
         .ack(fbc_ack), .hit(fbc_hit), .rd(fbc_rd),
         .fhc(fhc), .vb_rise(vb_rise), .tec_exc(tec_exc),
         .eng_busy(e_busy), .eng_pick(e_pick),
@@ -220,7 +243,8 @@ module cg6_core #(
 
     cg6_tec tec (
         .clk(clk), .rst(rst), .rq(tec_rq), .we(t_we), .off(t_addr[11:2]), .wd(mrg),
-        .ack(tec_ack), .hit(tec_hit), .rd(tec_rd), .exc(tec_exc));
+        .ack(tec_ack), .hit(tec_hit), .rd(tec_rd), .exc(tec_exc), .busy(tec_busy),
+        .al_req(al_req), .al_off(al_off), .al_wd(al_wd), .al_ack(al_ack));
 
     cg6_engine eng (
         .clk(clk), .rst(rst),
@@ -231,18 +255,19 @@ module cg6_core #(
         .a_ax(a_ax), .a_ay(a_ay), .a_cminx(a_cminx), .a_cminy(a_cminy), .a_cmaxx(a_cmaxx),
         .a_cmaxy(a_cmaxy), .a_data(a_data), .a_pick(a_pick),
         .busy(e_busy), .pick_hit(e_pick),
-        .m_req(e_req), .m_we(e_we), .m_addr(e_addr), .m_wdata(e_wdata), .m_be(e_be),
-        .m_ack(e_ack), .m_rdata(a_rdata));
+        .m_req(e_req), .m_we(e_we), .m_addr(e_addr), .m_len(e_len), .m_wdata(e_wdata), .m_be(e_be),
+        .m_ack(e_ack), .m_rvalid(a_rvalid & a_own), .m_wtake(a_wtake & a_own), .m_rdata(a_rdata));
 
     // ------------------------------------------------------------ SDRAM, video, DAC
     wire        b_req, b_start, b_valid;
     wire [18:0] b_addr;
     wire [5:0]  b_len;
     wire [31:0] b_rdata;
-    sdram #(.CLK_MHZ(SDRAM_MHZ), .B_WAIT(64)) mem (     // see sdram.v
+    sdram #(.CLK_MHZ(SDRAM_MHZ), .B_WAIT(64), .A_BURST(1)) mem (     // see sdram.v
         .clk(clk), .clk_sd(clk_sd), .rst(rst), .ready(sdram_ready),
         .a_req(a_req), .a_we(a_we), .a_addr(a_addr), .a_wdata(a_wdata),
         .a_be(a_be), .a_ack(a_ack), .a_rdata(a_rdata),
+        .a_len(a_len), .a_rvalid(a_rvalid), .a_wtake(a_wtake),
         .b_req(b_req), .b_addr(b_addr), .b_len(b_len), .b_start(b_start),
         .b_valid(b_valid), .b_rdata(b_rdata),
         .dbg_alat(2'b00), .dbg_blat(2'b00),

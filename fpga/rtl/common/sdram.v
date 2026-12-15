@@ -21,7 +21,8 @@
 //
 // Ports, one transfer at a time. Priority: refresh > A > B, except that with B_WAIT a B request
 // that has waited B_WAIT clocks goes before A.
-//   A: single 32-bit word with byte enables (host accesses from p4_bus)
+//   A: single 32-bit word with byte enables (host accesses from p4_bus); with A_BURST, a burst
+//      of 1..32 words that must not cross a 256-word row (the CG6's drawing engine)
 //   B: read burst of 1..32 words that must not cross a 256-word row (video line fetch)
 // Word address w[18:0]: column = w[7:0], bank = w[9:8], row = w[18:10].
 `default_nettype none
@@ -42,11 +43,15 @@ module sdram #(
     //   most N clocks plus about 54 (the A access under way, the burst), so the 9 bursts of an
     //   18 us line (1458 clocks, 1152x900, the tightest mode) take at most about 9N + 490.
     //   cg6_core uses 64: at most about 1066 on paper, 727 measured under a full-width blit.
-    //   The cost: an engine command that meets a line fetch runs longer, and a FONT write
-    //   held behind it waits up to 6.0 us (2.85 us with A always first; 4.4 us with 90). The
-    //   3/60's bus timeout is not documented; the Sun-3 architecture manual gives the VMEbus
-    //   at least 100 us. Strict turns (one A access between bursts) held writes 6.8 us.
-    parameter B_WAIT = 0
+    //   The cost: an engine command that meets a line fetch runs longer. A host write held
+    //   behind it must stay well inside the 3/60's bus timeout, about 3.2 us (64 CPU clocks
+    //   in state S5, U107 of the 3/60; docs/cg6.md), which single-word engine accesses did
+    //   not (FONT rows up to 5.7 us): hence A_BURST.
+    parameter B_WAIT = 0,
+    // 0 (CG4): A is one word. 1 (CG6): A moves a_len words (1..32, within one 256-word row) in
+    //   one burst, a READ or WRITE every clock as B does; a_rvalid marks each word read,
+    //   a_wtake each word written, and a_ack comes with the last word either way.
+    parameter A_BURST = 0
 ) (
     input  wire        clk,
     input  wire        clk_sd,           // clk shifted in phase, for the SDRAM clock pin only
@@ -60,6 +65,11 @@ module sdram #(
     input  wire [3:0]  a_be,             // be[3] = bits 31..24
     output reg         a_ack,
     output reg  [31:0] a_rdata,
+    // A_BURST only (leave unconnected otherwise)
+    input  wire [5:0]  a_len,            // words, 1..32 (0 counts as 1)
+    output reg         a_rvalid,         // a_rdata holds the next word read
+    output wire        a_wtake,          // a_wdata/a_be are taken at this clock edge: present
+                                         // the next word's from the edge on
 
     input  wire        b_req,            // level: request pending, sampled when idle
     input  wire [18:0] b_addr,
@@ -115,14 +125,20 @@ module sdram #(
     reg [3:0]  rc_cnt;                   // clocks since last ACT
     reg [18:0] cur;                      // current word address
     reg [5:0]  left;
+    reg [5:0]  aleft;                    // A words still to command (A_BURST)
+    wire       a_last = A_BURST == 0 || aleft == 6'd1;   // A's last word (constant without A_BURST)
     reg [RD_LAT+1:0] rd_pipe_a, rd_pipe_b;  // [RD_LAT]: dq_in holds the data (dq_in is itself
                                          // a register); one more stage for a switch at 2
+    reg [RD_LAT+1:0] rd_last_a;          // with rd_pipe_a: that READ was the burst's last
     wire a_cap = dbg_alat == 2'd1 ? rd_pipe_a[RD_LAT-1] :
                  dbg_alat == 2'd2 ? rd_pipe_a[RD_LAT+1] : rd_pipe_a[RD_LAT];
+    wire a_lastc = dbg_alat == 2'd1 ? rd_last_a[RD_LAT-1] :
+                   dbg_alat == 2'd2 ? rd_last_a[RD_LAT+1] : rd_last_a[RD_LAT];
     wire b_cap = dbg_blat == 2'd1 ? rd_pipe_b[RD_LAT-1] :
                  dbg_blat == 2'd2 ? rd_pipe_b[RD_LAT+1] : rd_pipe_b[RD_LAT];
     localparam T_TAIL = RD_LAT + 2 + T_RP; // after a READ: its data is in, even with a switch at 2
     reg        a_pend, a_pend_we;        // request latched until served
+    assign a_wtake = A_BURST != 0 && st == S_A_RW && t == 0 && a_pend_we;
     reg [7:0]  b_age;                    // B_WAIT: clocks the B request has waited
     wire       b_due = B_WAIT != 0 && b_req && b_age >= B_WAIT;
 
@@ -138,6 +154,7 @@ module sdram #(
 
     always @(posedge clk) begin
         a_ack   <= 1'b0;
+        a_rvalid <= 1'b0;
         b_valid <= 1'b0;
         b_start <= 1'b0;
         cmd(C_NOP);
@@ -149,8 +166,12 @@ module sdram #(
 
         // read data capture
         rd_pipe_a <= {rd_pipe_a[RD_LAT:0], 1'b0};
+        rd_last_a <= {rd_last_a[RD_LAT:0], 1'b0};
         rd_pipe_b <= {rd_pipe_b[RD_LAT:0], 1'b0};
-        if (a_cap) begin a_rdata <= dq_in; a_ack <= 1'b1; end
+        if (a_cap) begin
+            a_rdata <= dq_in; a_rvalid <= 1'b1;
+            if (A_BURST == 0 || a_lastc) a_ack <= 1'b1;
+        end
         if (b_cap) begin b_rdata <= dq_in; b_valid <= 1'b1; end
 
         if (rst) begin
@@ -158,7 +179,7 @@ module sdram #(
             O_sdram_cke <= 1'b0; O_sdram_cs_n <= 1'b1; O_sdram_dqm <= 4'hF;
             O_sdram_addr <= 0; O_sdram_ba <= 0;
             ref_due <= 1'b0; rc_cnt <= 4'hF; a_pend <= 1'b0;
-            rd_pipe_a <= 0; rd_pipe_b <= 0;
+            rd_pipe_a <= 0; rd_pipe_b <= 0; rd_last_a <= 0;
         end else case (st)
             // power-up: 200 us with CKE high, PRECHARGE ALL, 8 x REFRESH, MODE
             S_INIT: begin
@@ -185,6 +206,7 @@ module sdram #(
                     cmd(C_REF); ref_due <= 1'b0; t <= T_RFC; st <= S_TAIL;
                 end else if ((a_pend || a_req) && !b_due) begin
                     cur <= a_addr;
+                    aleft <= (A_BURST != 0 && a_len != 6'd0) ? a_len : 6'd1;
                     cmd(C_ACT); O_sdram_ba <= a_addr[9:8]; O_sdram_addr <= {2'b00, a_addr[18:10]};
                     rc_cnt <= 0; t <= T_RCD - 1; st <= S_A_RW;
                 end else if (b_req) begin
@@ -193,19 +215,19 @@ module sdram #(
                     rc_cnt <= 0; t <= T_RCD - 1; st <= S_B_RD;
                 end
             end
+            // one word a clock; A10 (auto-precharge) on the last. Single: the first is the last.
             S_A_RW: if (t == 0) begin
-                O_sdram_addr <= {1'b1, 2'b00, cur[7:0]};       // A10 = auto-precharge
+                O_sdram_addr <= {a_last, 2'b00, cur[7:0]};
                 a_pend <= 1'b0;
+                if (A_BURST != 0) begin cur <= cur + 1'b1; aleft <= aleft - 1'b1; end
                 if (a_pend_we) begin
                     cmd(C_WR); dq_oe <= 1'b1; dq_out <= a_wdata; O_sdram_dqm <= ~a_be;
-                    a_ack <= 1'b1;
-                    t <= T_WR + T_RP;
+                    if (a_last) begin a_ack <= 1'b1; t <= T_WR + T_RP; st <= S_TAIL; end
                 end else begin
                     cmd(C_RD); O_sdram_dqm <= 4'h0;
-                    rd_pipe_a[0] <= 1'b1;
-                    t <= T_TAIL;
+                    rd_pipe_a[0] <= 1'b1; rd_last_a[0] <= a_last;
+                    if (a_last) begin t <= T_TAIL; st <= S_TAIL; end
                 end
-                st <= S_TAIL;
             end
             S_B_RD: if (t == 0) begin
                 O_sdram_dqm <= 4'h0;

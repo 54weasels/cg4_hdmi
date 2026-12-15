@@ -94,7 +94,7 @@ Sources are given in brackets:
   - `V.INTY-` = enable AND pending.
 - **Context switch** (K 2158-2323):
   - It reads and writes back 33 FBC registers: STATUS, CLIPCHECK, MISC, X0..Y3, RASTEROFF, AUTOINC, CLIP, FCOLOR, BCOLOR, RASTEROP, PLANEMASK, PIXELMASK, PATTALIGN and PATTERN0–7.
-  - It also saves TEC MV, CLIP and VDC, and DATA00–63 **twice**: once with VDC = 0x8000 and once with 0xA000, the TEC's two internal banks.
+  - It also saves TEC MV, CLIP and VDC, and DATA00–63 **twice**: once with VDC = 0x8000 and once with 0xA000 (INTRNL0 and INTRNL1). These are not two banks: they are the two views of each 36-bit register (section 2, "TEC data registers are 36 bits").
   - STATUS is restored last.
 
 ### FBC behaviour all software relies on
@@ -147,6 +147,38 @@ The card: a SPARCstation 1+ (Sun 4/65) running SunOS 4.1.4, with the GX in SBus 
   - by 24, 16, 8 or 0 for N1 = 1x00, 1x01, 1x10, 1x11;
   - and 0 when N1 bit 3 is clear.
 - This looks like a block-floating format, with N1 as its exponent tag. The two 18-bit halves suggest an 18×18 multiplier.
+
+**TEC arithmetic (fitted to the GX, 2026-12-13).** The reference is `fpga/hosttest/cg6/analysis/tecmodel.py`. `tecfit.py --chain SUITE` replays a suite on it, one model through all the tests, because the GX ran each suite in one process and the registers a test leaves alone carry over. `ioreplay.py NAME` replays a probe set.
+- **Number:** a 32-bit two's-complement mantissa M and a 4-bit exponent E; the value is M·2^(8(E−8)−24). That is US5038309's format, and N0/N1 above are M[3:0] and E.
+- **Multiplier:** the exact 64-bit product, floored at bit 16. If that does not fit in 32 bits, it is floored a byte higher, and again, until it fits. E = EA + EB − 9, plus 1 a byte. The product is not normalized left.
+- **Accumulator** (a COMMAND's dot product, each MV and VDC output):
+  - The products go in **last first**.
+  - The operand with the smaller exponent is shifted right to the larger one and floored. A product is floored before its sign is applied. An operand 4 bytes or more down is dropped.
+  - A sum that overflows moves a byte right (floored, E + 1). After every step the accumulator is normalized left a byte at a time while |M| < 2^23.
+  - An exponent leaving 0..15, at any step, sets the exception and wraps: bits 2:0 kept, bit 3 = e[3] ^ e[4]. A product floored to 0 still aligns the accumulator and is still range-checked; a true zero operand takes no part.
+- **INTRNL types during a command** (VDC 4 or 5): each product is the low 32 bits of the exact product, at E = EA + EB − 7.
+- **COMMAND:** C (1×n) = A (1×m)·I·B (m×n), with B column-major. A and C step by k+1 for COMMANDk+1. All reads happen before any C is written, except for 6 of 1500 tdot tests where C overlaps A or B (still open).
+- **MV:**
+  - Z and W writes set MV bits 12 and 13. The X write transforms and then clears them. The input is (x, y, z or 0, w or 1.0); 3 rows use (x, y, w).
+  - A relative point uses the previous DATA04+c in place of the last row.
+  - The results go to DATA04..07.
+- **Clip check** (CLIP bit 24), done before VDC:
+  - It applies the manual's comparisons to the exact values. w is DATA07 with 4 columns, else the input w.
+  - Bits 3:2 hold the current LT and GT. The accumulated bit is BACKSIDE (both), LT, GT or INSIDE.
+  - CLIPCHECK 30:28 is HIDDEN (4) if any axis saw only LT or only GT. Otherwise it is VISIBLE (1) if all the axes together saw at most one kind, else INTERSECT (2).
+- **VDC** (VDC bit 12, or the divide):
+  - x″ = A·x′ + B, as a 2-term dot product with B·1.0. y″ uses C and D; z″ uses E and F when k = 1. The results go to DATA08..10.
+  - With the divide on, x″ = (A·x′)·r + B. With k = 0 the divide still leaves E·z′ in DATA10, without an exception.
+- **Reciprocal r = 1/w′** (DATA07): **Goldschmidt division, three steps, on the TEC's own multiplier and adder.**
+  - Write w = d·2^x with d in [1,2), and let i be d's two bits after the leading one. The seed is N = (7−i)/8·2^−x.
+  - Then D = w·N, and three times: F = 2 − D, N = N·F, D = D·F. r is the final N.
+  - This is bit-exact for all 498 positive w probed (`io/tecrcp`, `io/tecdiv`) and for every positive 4-column divide in tmv. 1/1.0 = 0x00FFFFFF/8 and 1/3 = 0x55555555/7.
+- **Autoload:** the outputs are floored to integers and written to the FBC's **absolute** register of the same primitive (a relative point is already resolved). The source is DATA04/05, or DATA08/09 when VDC or the divide is on.
+- **The RTL** (`rtl/cg6/cg6_tec.v`) does all of this bit for bit as `tecmodel.py` does, gaps included. `teccmp.py` compares every read three ways (RTL, model, GX). On the six suites and the three divide probe sets the RTL never differs from the model. A 2D vertex (xnews, 3×2) holds the TEC for about 90 clocks (1.1 µs); a 4×4 one with VDC and the divide for about 500 (6 µs).
+- **Still open:**
+  - negative w (`io/tecneg`: the magnitude comes out 2^−23 + 1 LSB high for −2^k; not −w or ~w through the same steps);
+  - the divide with fewer than 4 columns (DATA08 = 0 with 3 columns, history-dependent with 1; it looks like the microcode's schedule);
+  - the C-over-A/B overlap of COMMANDs.
 
 **The vertex "queue" is a ring of four slots** (probed with `cg6vec io`; it reproduces the clip bits of all 61 draws in the point, line and clip results, and the whole status word of 60; the 61st is the open guard-band question below):
 - MISC's index i says where the next coordinate goes. A coordinate write to an indexed register stores the value into slots i, i+1, … (mod 4) of x0..x3 or y0..y3:
@@ -227,15 +259,64 @@ So matching these needs a model of the GX's source buffer. libpixrect and X neve
 The first CG6 build in hardware (12131502), in the user's 3/60 with PROM 3.0.1 and the GENERIC SunOS 4.1.1_U1 kernel, which already has `cgsix0 at obmem 7 csr 0xff000000`:
 - The PROM console and the kernel came up on it; the kernel reported `cgsix0`. Text and OpenWindows drew correctly.
 - **The whole picture flickered on every console scroll and every large OpenWindows redraw.** A scroll is one full-screen blit. The engine shares SDRAM port A with the host and asks again within two clocks of each word, and port A always went before the video fetch, so the fetch waited for the whole blit. `tb_cg6` now checks `underrun` (it was set by its own rectangle tests already) and measures the fix: a line fetch took up to 3658 clocks against an 1458-clock line, and takes at most 727 with `sdram.v`'s `B_WAIT` = 64 (a video request waits at most 64 clocks). Build 12131601.
-- The cost: a font row that meets a line fetch takes longer, and the next FONT write is held until it is done, up to 6.0 µs (2.85 µs before). The 3/60's bus timeout is not documented. The vec bench's host now waits 10 µs before it calls a device absent, and prints the longest holds.
+- The cost: a font row that meets a line fetch takes longer, and the next FONT write is held until it is done, up to 6.0 µs (2.85 µs before). The 3/60's bus timeout is not documented. The vec bench's host now waits 10 µs before it calls a device absent, and prints the longest holds. (The timeout turned out to be about 3.2 µs, and these holds broke SunView: see below.)
 - With 12131601 the flicker is gone (user, 2026-12-13), and `cg6vec run all 1` on the 3/60 (50 minutes, no timeouts, no bus errors) gives the same checksum as the simulation in all 14,569 tests, the failing ones included: against the GX, everything matches except the known 60 blits, line 1362 and the 65 TEC register tests. The results are in `fpga/hosttest/cg6/results/p4_3_60_v1_s1.txt`. The first run differed in 1919 queue tests: Sun's 68020 cc evaluates function arguments right to left, so `s_queue`'s `vtx(t, 0, near(...), near(...), rn(2))` drew its random numbers in another order and the 3/60 played other tests. `cg6vec.c` now takes them into variables first; every suite generates byte for byte as before on the Mac and the SPARCstation.
-- **The OpenWindows 2.0 logo and solitaire's drag outlines are missing.** xnews draws NeWS paths through the TEC, whose arithmetic is not built yet; the GX has no overlay plane.
+- **The OpenWindows 2.0 logo and solitaire's drag outlines were missing** with 12131601. xnews draws NeWS paths through the TEC, whose arithmetic that build doesn't have; the GX has no overlay plane.
+- **Build 12132352, with the TEC (2026-12-14):** the logo and solitaire's drag outlines appear and look right (user). On the 3/60:
+  - `regs`: all 113 tests match the GX.
+  - The six TEC suites give the same checksum as the simulation in all 8,100 tests. Against the GX they differ only in the model's known gaps: 6 tdot and 161 tmv tests.
+  - The ten drawing suites give the same checksums as 12131601 on the 3/60 in all 14,456 drawing tests, so the timing changes to the engine (section 4) changed no drawing. Against the GX: the known 60 blits and line 1362.
+  - No timeouts in any suite.
+  - **sundiag's `cg6test`** (1.13, 12/29/89) passes, run three times from the serial console with no window system: `/usr/diag/sundiag/cg6test v p`, "Stopped successfully", exit 0, 28.5 s of CPU a pass. Its subtests are the FBC, the TEC, lines, polygons, blits, a sine test, the colour map and a TEC 3D render. They draw through a mapping of the FBC, the TEC and the frame buffer (offset 0x70000000, 1130496 bytes), and report a failing pixel with its expected and actual values. The user watched the tests draw correctly.
+  - The TEC suites read STATUS, whose low bits keep the last draw's history: 0x00018911 after a visible draw, 0x0001A414 after a hidden one, 0x00019212 after the ten drawing suites (2026-12-14), 0 from reset in the simulation. The GX run, the 3/60 run and the simulation each started from a different one. Compare the TEC suites with those bits made equal (rewrite the raw `V 0010` reads), or the checksums of all five non-drawing suites differ.
+
+### The 3/60's bus timeout (2026-12-14)
+
+- **SunView's `cursor_demo` and `canvas_demo` took bus errors** with 12132352 (user). The other SunView demos looked right. `cursor_demo` faulted at startup and dumped core on quit; `canvas_demo` dumped core at startup.
+  - Both cores stop in libpixrect's `cg6_rop` (libpixrect.so.2.11 at 0xdcca000; the PCs are `cg6_rop`+0x680 and +0x68c). That is the loop that draws a 1-bit image as FONT rows: X0, X1 = X0+31, Y0, then the row's FONT words, never waiting for the engine. The faulting instructions are a write to X1 and a FONT write.
+  - With XOR, each 32-pixel word is 8 SDRAM reads and 8 writes. The engine did them one word at a time, about 186 clocks (2.3 µs), and up to 5.7 µs when a video line fetch came between. The next write is held all that time.
+- **The 3/60 gives up on a bus cycle after about 3.2 µs.** U107, the RESET PAL (1595-01), has a 6-bit counter clocked by the 20 MHz CPU clock. It counts while the cycle is in state S5 (C.S5- from the U114 cycle-state chain) and asserts BERR.T- at all ones, after 64 clocks.
+  - Sources: the user's 3/60 project (`~/Documents/PCBs/sun3_60`), `pal/decompiled/1595-01.EQN` and the board netlist.
+  - The Sun-3 architecture manual leaves on-board timeouts to the implementation; it gives only the VMEbus's (at least 100 µs).
+  - The CG4 never holds a cycle that long, and before the TEC nothing on the CG6 drew this way often enough to show.
+- **A second fault:** `p4_bus.v` didn't notice a cycle the CPU had given up on. The card's late answer then drove DSACK into the next cycle, whichever device it was for.
+- **The fix (build 12142104, `build/cg6burst`, flashed 2026-12-14):**
+  - **Bursts:** the engine moves memory in bursts (`sdram.v` `A_BURST`). A span's destination words, when a written plane depends on them, are read into a span buffer in one burst. The output words are computed a word a clock back into it, then written in one burst. A blit's source row comes into the line buffer the same way. Bursts stop at 32 words and at 256-word SDRAM rows.
+  - **Abandoned cycles:** `p4_bus.v` `ABORT_SAFE` ends a cycle the CPU has given up on without DSACK, and without enabling U8 if it was a read.
+  - **The CG4:** both are parameters that default to the old behaviour. With those defaults yosys proves `sdram.v` and `p4_bus.v` equivalent to the old ones (`equiv_make`/`equiv_induct`), so the CG4 is unchanged.
+  - **Results in simulation:**
+    - All 15,369 tests of the ten drawing suites and tauto give the same checksums as before, and so do the other five TEC suites (7,300 tests).
+    - The longest write in the font suite went from 5,725 to 1,478 ns. `cursor_demo`'s pattern went from 5,688 to 2,083 ns, with 8 of 400 rows over 1 µs.
+    - The longest line fetch went from 726 to 788 clocks of a 1458-clock line.
+  - **New tests:**
+    - The vec bench counts cycles over 2.5 µs, and its host can give up on a cycle (`to_ns`, 3200 for the 3/60).
+    - `tb_cg6` draws `cursor_demo`'s pattern and fails on any cycle over 2.5 µs. It also abandons a FONT write held behind a busy engine and checks that the next read gets its own data. Then it gives up on a read and on a write at every point of the cycle (4 ns steps) and checks the cycles after.
+    - Both new tests fail on 12132352's RTL. With the old `p4_bus.v`, the read after the abandoned write gets 0xFFFFFFFF: the stale DSACK.
+  - **In the 3/60 (2026-12-14):** SunView and its demos, `cursor_demo` and `canvas_demo` included, and OpenWindows and its demos all run without a fault (user). `cg6vec run regs 1` matches the GX on all 113 registers, with no timeouts. The ten drawing suites (regs first, 65 minutes) give the same checksums as 12132352 on the 3/60 in all 14,456 drawing tests, with no timeouts, so the bursts changed no drawing in hardware either. Against the GX: the known 60 blits and line 1362.
+    The six TEC suites (4 minutes) give the same answers as 12132352 and the simulation in all 8,100 tests, with no timeouts: `tauto` checksum for checksum, and the five others once their STATUS reads carry this run's starting history, 0x00019212 (found by search: the one value that matches, and it matches all 7,300).
+- **Why the suites never timed out on the 3/60:** `cg6vec` interprets its vector file, so its accesses come microseconds apart and the engine has mostly finished before the next one. libpixrect's loops write back to back. The simulated host does too, so the simulation's holds are the ones to trust.
+- **Still open:** the TEC. A 4×4 vertex with VDC and the divide holds the FBC and the TEC for about 500 clocks (6 µs).
+  - In tmv, 479 writes are held over 2.5 µs, the longest 6.3 µs, mostly VDC and vertex writes. In tclip, the longest read is 2.65 µs.
+  - xnews draws 2D (about 1.1 µs), and cg6test passed, but a program that sends 3D vertices back to back would take bus errors.
+  - **The GX's TEC is 2–4 times faster** (measured 2026-12-14 with `fpga/hosttest/cg6/tectime.c`; output in `results/gx_tectime.txt`). The program sends the same vertex or COMMAND 100,000 times back to back and times the loop; the board's figure is its longest bus hold for the same sequence in `tb_cg6vec`. The GX's own TEC time lies between its loop time and that time less a plain write (403 ns).
+
+    | Case | GX loop, ns | GX less a write | Board, held ns |
+    |---|---|---|---|
+    | write DATA60 / read STATUS | 403 / 558 | | 379 / 355 |
+    | 3×2 x (xnews 2D), int or float | 650 | 247 | 873–911 |
+    | 4×4 x | 911 | 508 | 2,108 |
+    | 4×4 + clip | 1,170 | 767 | 2,553 |
+    | 4×4 + VDC | 1,213 | 810 | 3,071 |
+    | 4×4 + divide + VDC + clip (z, w, y, x: 2,528) | 1,820 | 1,417 | 6,219 |
+    | COMMAND1 1×1 / 4×4 | 564 / 1,127 | 161 / 724 | 379 / 1,997 |
+
+  - **The GX holds too:** a STATUS read straight after a vertex never showed BUSY or FULL, in 300,000 reads after 3×2 vertices and 300,000 after the heaviest, and spinning on BUSY never spun. It holds the read until the TEC is done, as the board does. So the board's behaviour is right and only its speed is wrong: a TEC at least as fast as the GX's keeps every case under 1.5 µs.
 
 ### Not pinned down by any document or Sun software
 
 These need a real GX to settle; an SBus GX is register-compatible. The FBC manual's §3.3–3.4 and chapter 4 are missing from the only scan.
 - non-rectangular draws in an inverted clip window (line 1362), and blits with unequal source and destination sizes;
-- the TEC's 36-bit internal arithmetic: rounding, saturation and exceptions. Patent US5038309 gives only the format;
+- the TEC's arithmetic is now fitted (section 2), except negative w in the divide, the divide with fewer than 4 columns, and COMMANDs whose C overlaps A or B;
 - PICK mode, LINEAR/HRMONO saturation, and when the FBC reports "software must draw".
 
 ## 3. Sources
@@ -255,41 +336,50 @@ These need a real GX to settle; an SBus GX is register-compatible. The FBC manua
 
 ## 4. FPGA budget
 
-### Our core, measured (2026-12-13)
+### Our core, measured (2026-12-14)
 
-`make CARD=cg6`, placed and routed (nextpnr-himbaechel): build 12131601, with every rule from the GX probes of 2026-12-13 and the video fetch's turn at the SDRAM. Everything in section 2 is included except the TEC's arithmetic, PICK's test window, and LINEAR/HRMONO. This is the engine that draws every primitive as the GX's quadrilateral (section 3):
+`make CARD=cg6 B=build/cg6tec` (seed 1), placed and routed with nextpnr-himbaechel: build 12132352. It has everything in section 2, the TEC included, except PICK's test window and LINEAR/HRMONO. It was flashed on 2026-12-14 (section 2, "In the 3/60").
+
+Build 12142104 (`build/cg6burst`, seed 1, flashed 2026-12-14) adds the engine's SDRAM bursts and the bus abort handling (section 2, "The 3/60's bus timeout"). It uses 14,956 logic positions (72%), 7,788 FF and 12 BSRAM (the span buffer is the new one); clk makes 93.4 MHz and pclk 126.8 MHz. The CG4 built from the same source makes clk 117 MHz with the same 2,107 FF.
 
 | Resource | Used | Of | |
 |---|---|---|---|
-| LUT4 + ALU (one logic cell each) | 11,904 + 3,826 = **15,730** | 20,736 | 76% |
-| FF | 6,514 | 15,552 | 42% |
-| BSRAM | 10 | 46 | 21% |
+| Logic positions (LUT4, which counts each ALU's position too) | **14,632** | 20,736 | 70%: 10,476 LUTs, 4,028 ALUs, 128 for LUT RAM |
+| FF | 7,611 | 15,552 | 49% |
+| BSRAM | 11 | 46 | the TEC's register file is one |
 | LUT RAM (RAM16SDP4) | 32 | 648 | |
-| DSP | 0 | 48 | the edge set-up divides now, it no longer multiplies |
-| clk (engine, SDRAM, bus) | **84.1 MHz** | needs 81 | met, 4% margin |
-| pclk | 126 MHz | needs 75.6 (constraint 108) | met |
+| DSP (MULT18X18) | 4 | 48 | the TEC's 32×32 multiply |
+| clk (engine, TEC, SDRAM, bus) | **93.5 MHz** | needs 81 | met, 15% margin |
+| pclk | 130 MHz | needs 75.6 (constraint 108) | met |
 
-The 2026-12-11 build, before the quadrilateral engine, measured 15,190 cells, 6,042 FF and 87.1 MHz. Its critical path is now the line buffer's BSRAM output (2.3 ns to data) through the blit's funnel shift into the source register. It has no carry chain, so the two-chain rule doesn't catch it. If a later build fails timing, register the line buffer's output first: one more clock per blit word.
+**How full it is.** nextpnr's `LUT4` line already includes a position for every ALU (they sit in the same slots), so LUT4 + ALU counts the ALUs twice. The earlier figure for 12131601, "11,904 + 3,826 = 15,730 (76%)", made that mistake: it was 57% full. With the TEC, early builds placed at about 71% but failed often: about one seed in three could not be legalised, and the rest made 45–78 MHz. These changes brought it to 70% and 89–94 MHz on five seeds of six (2026-12-14), all checked against the full drawing regression and the TEC suites:
+- the TEC's clip comparator in three stages, its add/subtracts as one carry chain each, and the register file's output only into registers;
+- the engine's clip window clamped to the frame buffer once a command, so each clamp is one comparison;
+- a polygon row's X(y − ½) registered in its own state (P_QL, one more clock a row), and the y-major carry registered a state early;
+- the pattern row rotated by alignx once a span, and the blit's source word kept apart (`keep`) from the font and pattern words.
 
-Synthesis per block, from the 2026-12-11 build. These figures are about 20% below the placed ones, because placement adds pass-through LUTs in front of flip-flops it cannot pair with their driver:
+The seed matters at this fill. The Makefile uses `SEED=1` for the CG6. If a build fails to place or misses 81 MHz, try another seed, then the paths above.
+
+Synthesis per block (yosys, not flattened; placement adds pass-through LUTs in front of flip-flops it cannot pair with their driver):
 
 | Block | LUT | ALU | FF |
 |---|---|---|---|
-| `cg6_engine` (spans, raster op, lines, polygons, blits, font) | 4,142 | 2,165 | 2,676 |
-| `cg6_fbc` (registers, vertex queue, clip check) | 2,081 | 274 | 1,235 |
-| `cg6_core`, `cg6_thc`, `cg6_cursor`, `cg6_tec` (store only), `cg6_decode` | 583 | 32 | 349 |
-| shared: video, bt458, sdram, p4_bus, TMDS, top | about 2,100 | about 560 | about 1,990 |
+| `cg6_engine` (spans, raster op, lines, polygons, blits, font) | 4,641 | 2,170 | 3,076 |
+| `cg6_tec` (registers, multiply, accumulator, sequencer) | 2,326 | 347 | 1,185 |
+| `cg6_fbc` (registers, vertex queue, clip check) | 2,100 | 464 | 1,223 |
+| `cg6_core`, `cg6_thc`, `cg6_cursor`, `cg6_decode` | 652 | 32 | 355 |
+| shared: video, bt458, sdram, p4_bus, TMDS, LED, top | 1,875 | 512 | 1,933 |
 
-Still to add:
-- **the TEC's arithmetic**, firmware on a PicoRV32 (measured alone: 1,450 LUT4, 600 FF, one DSP), plus its program store in BSRAM;
-- PICK's test window, and LINEAR/HRMONO. These are comparators and span-unit changes, a few hundred cells.
+The TEC is a dedicated datapath, not the PicoRV32 firmware once planned (section 2, "TEC arithmetic"). It is four 18×18 DSPs and an accumulator, a sequence of dot products for each operation.
 
-**Projected: about 18,000 of 20,736 logic cells (about 87%). A full CG6 fits, but tightly.** If routing or timing gets hard at that fill, area can come back without dropping features:
-- step the four polygon edges one at a time, not in parallel (about 300 cells);
-- move the polygon edge set-up (divide, multiply, octants) into the TEC firmware;
+Still to add: PICK's test window, and LINEAR/HRMONO. These are comparators and span-unit changes, a few hundred cells. If area or timing gets hard again, there is still room without dropping features:
+- the FBC's guard-band tests in 18 bits instead of 32 (exact whenever no coordinate is out of range, the only time they count; about 170 cells);
+- step the four polygon edges one at a time, not in parallel;
 - keep the pattern and the vertex registers in BSRAM.
 
-The first build failed timing at 55 MHz because of single-cycle set-up arithmetic. The rule now is **at most two carry chains per clock**. Set-up, which runs once per primitive or per polygon row, is spread over extra states. Indexed vertex writes take one more clock, with the base registered before the add.
+The first build failed timing at 55 MHz because of single-cycle set-up arithmetic. The rule now is **at most two carry chains per clock**. Set-up, which runs once per primitive or per polygon row, is spread over extra states. Indexed vertex writes take one more clock, with the base registered before the add. Two more rules came from the TEC builds:
+- a BSRAM's output (2.3 ns to data) goes into a register or through one mux, never into arithmetic;
+- abc9 maps for delay, so a small change can move a block's LUT count by hundreds. Compare variants by synthesising the whole design, not one module.
 
 ### MiSTer GX, for comparison
 
@@ -309,7 +399,7 @@ Add about 3,500 for the shared board logic, and that design does not fit as writ
 Each stage is checked in simulation, then on the 3/60 with host test programs in `fpga/hosttest/cg6/`.
 
 **Status (2026-12-11):**
-- Stages 1–3 are written, except the TEC's arithmetic. The TEC registers are stored and read back.
+- Stages 1–3 are written, the TEC's arithmetic included (2026-12-14, section 2 "TEC arithmetic" and section 4). It has not run on the 3/60 yet.
 - `sim/cg6/tb_cg6.v` passes. It replays the PROM's set-up and checks every primitive against a reference frame buffer. The polygon reference is the GX's quadrilateral rule (section 2, "What gets drawn"); it used to be libpixrect's `pr_polygon2.c`, which the GX does not follow.
 - Nothing has run on the 3/60 yet.
 - `fpga/hosttest/cg6/cg6vec` is a differential test set: 14,569 numbered tests, one CRC each.
@@ -325,7 +415,7 @@ Each stage is checked in simulation, then on the 3/60 with host test programs in
    - full FBC register readback;
    - rectangle fill, COLOR1 font and blits;
    - a colour-only scan-out.
-2. **SunOS `cgsix0`:** the retrace interrupt, MISC bit 19, the context-switch registers (both TEC banks), and the hardware cursor.
+2. **SunOS `cgsix0`:** the retrace interrupt, MISC bit 19, the context-switch registers (the TEC's data registers through INTRNL0 and INTRNL1), and the hardware cursor.
 3. **OpenWindows:** lines, points, polygons, pattern, masks, clip, raster offset, COLOR8 font, and the TEC.
 4. **SunView and pixrect.**
 5. **The rest of the original:** PICK, LINEAR/HRMONO, the test window, the TEC's 3D path and exceptions, sundiag, XGL/PHIGS.
@@ -333,10 +423,6 @@ Each stage is checked in simulation, then on the 3/60 with host test programs in
 ## 6. Open questions
 
 - **Licence:** the MiSTer core is GPL-3.0. Porting its RTL or C model would make the CG6 gateware GPL-3.0.
-- **A real GX (P4 or SBus)** to measure the behaviour section 2 lists as undocumented. A SPARCstation with an SBus GX is being set up. `cg6vec` holds the tests, and its results will go into `fpga/sim/cg6/golden/`.
-- **Register readback details**, which `cg6vec regs` will settle:
-  - what TEC MV/VDC/CLIP keep (sundiag expects MV 0xAAAA to read back 0xA22A; ours keeps all 32 bits);
-  - what STATUS reads after a write of 0;
-  - TEC data with VDC type 0;
-  - whether the THC cursor registers read back at all.
+- **A real GX** is the reference: a SPARCstation 1+ with an SBus GX. Its results are in `fpga/sim/cg6/golden/`.
+- **Register readback details** are settled: all 113 `cg6vec regs` tests match the GX (2026-12-13). The TEC's MV keeps 0xF73F, so 0xAAAA reads back 0xA22A as sundiag expects. VDC keeps 0xF13F. Data with VDC type 0 is an integer (section 2).
 - **The Sun's kernel configuration:** it needs `cgsix0` and `/dev/cgsix0`.

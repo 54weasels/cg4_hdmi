@@ -17,6 +17,7 @@
  *   cg6vec list                               the suites and their default sizes
  *   cg6vec -f run|raw ...                     run against plain memory: checks the program
  *   cg6vec -s raw ...                         dumps list only the pixels unlike the box's fill
+ *   cg6vec -n raw ...                         no dumps printed: values read only (same checksums)
  *
  * SUITE is a suite name or "all"; SEED defaults to 1; N to the suite's default size.
  *
@@ -27,7 +28,8 @@
  * pixel of its dumps; cg6cmp.py computes the same checksums from raw or simulation output.
  *
  * What the tests stay away from on a real card: the THC timing and HCMISC, the FHC, the DAC,
- * the TEC COMMAND registers, and illegal MISC encodings. Draws are started the way libpixrect
+ * and illegal MISC encodings. The TEC suites (tdata .. tauto) use every TEC register, the
+ * COMMANDs and the illegal VDC types included; the first ten suites leave the TEC alone. Draws are started the way libpixrect
  * starts them (cg6_draw_done), and registers are written while busy only where libpixrect
  * writes them while busy (FONT rows). Registers the tests change are saved first and restored
  * at the end, also on ^C.
@@ -371,7 +373,7 @@ int farc(c)                                /* far from the box, up to any 32-bit
 
 /* ------------------------------------------------------------------ suites */
 void s_regs(), s_point(), s_line(), s_linex(), s_poly(), s_rect(), s_blit(), s_font(),
-	s_clip(), s_queue();
+	s_clip(), s_queue(), s_tdata(), s_tmul(), s_tdot(), s_tmv(), s_tclip(), s_tauto();
 
 struct suite {
 	char *name;
@@ -388,6 +390,12 @@ struct suite {
 	{ "font",   8,  800,  s_font },
 	{ "clip",   9,  1000, s_clip },
 	{ "queue",  10, 2000, s_queue },
+	{ "tdata",  11, 1500, s_tdata },       /* the TEC: data types, internal format */
+	{ "tmul",   12, 2000, s_tmul },        /* one product */
+	{ "tdot",   13, 1500, s_tdot },        /* COMMAND1..4 */
+	{ "tmv",    14, 1500, s_tmv },         /* the vertex pipeline */
+	{ "tclip",  15, 800,  s_tclip },       /* CLIPCHECK */
+	{ "tauto",  16, 800,  s_tauto },       /* autoload into the FBC, drawn */
 	{ 0 }
 };
 
@@ -783,6 +791,516 @@ void s_queue(idx)                          /* the vertex queue under unusual ord
 	D();
 }
 
+/* ------------------------------------------------------------------ TEC suites */
+/*
+ * A TEC data register is 36 bits: a 32-bit signed mantissa M and a 4-bit exponent E, the
+ * value M x 2^-24 x 256^(E-8) (Priem and Malachowsky, US5038309). VDC type 4 (INTRNL0) reads
+ * M; type 5 (INTRNL1) reads M[31:4] and E in the low nibble. The suites read every result
+ * both ways, so a raw run gives each internal result exactly: what the TEC's conversions,
+ * multiplies and sums do is fitted from that, not guessed.
+ *
+ * One random draw per statement here too (see s_queue).
+ */
+#define TCMD(k)  (0x1010 + 4 * (k))        /* COMMAND1..4, k = 0..3 */
+#define TVX(kind, t, rel, c) (0x1800 + 0x200 * (kind) + 0x40 * (t) + 0x10 * (rel) + 4 * (c))
+                                           /* kind 0 integer, 1 fixed, 2 float; c 0 x .. 3 w */
+#define VT_INT   0x0000                    /* VDC data types */
+#define VT_FIX   0x2000
+#define VT_FLT   0x4000
+#define VT_IN0   0x8000
+#define VT_IN1   0xA000
+#define FONE     0x3F800000                /* 1.0 */
+#define ALL      0xFFFFFFFF
+
+void tecpro()                              /* a known TEC: no matrices, no clip, no exception */
+{
+	I();
+	W(TMV, (u32) 0); W(TCLIP, (u32) 0); W(TVDC, (u32) 0);
+	W(STATUS, (u32) 0);
+}
+
+u32 sext(v, k)                             /* v's low 32-k bits, sign-extended */
+	u32 v;
+	int k;
+{
+	if (k <= 0) return v;
+	return (u32) ((int) (v << k) >> k);
+}
+
+u32 tint()                                 /* an integer of any size, and the edges */
+{
+	u32 v;
+	int r, k;
+
+	r = rn(100);
+	v = rnd();
+	k = rn(32);
+	if (r < 70) return sext(v, k);
+	if (r < 88) {                          /* a power of two, or next to one */
+		v = (u32) 1 << k;
+		r = rn(5);
+		if (r == 1) v = v - 1;
+		else if (r == 2) v = v + 1;
+		else if (r == 3) v = 0 - v;
+		else if (r == 4) v = 0 - v - 1;
+		return v;
+	}
+	r = rn(6);
+	return r == 0 ? (u32) 0 : r == 1 ? (u32) 1 : r == 2 ? (u32) ALL :
+	       r == 3 ? (u32) 0x7FFFFFFF : r == 4 ? (u32) 0x80000000 : (u32) 0x80000001;
+}
+
+u32 tflt()                                 /* an IEEE single of any size: zero, denormal, inf, NaN */
+{
+	u32 s, e, m;
+	int r;
+
+	s = rnd() & 0x80000000;
+	r = rn(100);
+	if (r < 55) e = (u32) ri(127 - 20, 127 + 30);
+	else if (r < 80) e = (u32) ri(127 - 90, 127 + 70);
+	else if (r < 90) e = (u32) rn(256);
+	else if (r < 95) e = 0;
+	else e = 255;
+	m = rnd() & 0x7FFFFF;
+	r = rn(100);
+	if (r < 15) m = 0;
+	else if (r < 22) m = 0x7FFFFF;
+	else if (r < 40) m &= ~(((u32) 1 << rn(23)) - 1);
+	return s | e << 23 | m;
+}
+
+u32 tfltm()                                /* a float of the size matrices and points have */
+{
+	u32 s, e, m;
+	int r;
+
+	s = rnd() & 0x80000000;
+	e = (u32) ri(127 - 12, 127 + 12);
+	m = rnd() & 0x7FFFFF;
+	r = rn(100);
+	if (r < 20) m = 0;
+	else if (r < 45) m &= ~(((u32) 1 << rn(23)) - 1);
+	return s | e << 23 | m;
+}
+
+void traw(lo, hi, e0, e1)                  /* an internal value, E in e0..e1 */
+	u32 *lo, *hi;
+	int e0, e1;
+{
+	u32 m;
+	int e, k, r;
+
+	e = ri(e0, e1);
+	m = rnd();
+	k = rn(100);
+	r = k < 50 ? 0 : k < 75 ? rn(8) : rn(32);   /* leading sign bits: mostly few */
+	m = sext(m, r);
+	k = rn(100);
+	if (k < 4) m = 0;
+	else if (k < 7) m = 0x80000000;
+	else if (k < 10) m = 0x7FFFFFFF;
+	else if (k < 13) m = (u32) 1 << rn(32);
+	else if (k < 16) m = 0 - ((u32) 1 << rn(32));
+	*lo = m;
+	*hi = (m & ~(u32) 15) | (u32) e;
+}
+
+void twr(r, how, a, b)                     /* DATA r: how 0..2 a typed value a; 4 raw M = a, E = b */
+	int r, how;
+	u32 a, b;
+{
+	if (how == 4) { W(TVDC, (u32) VT_IN0); W(TDATA(r), a); W(TVDC, (u32) VT_IN1); W(TDATA(r), b); }
+	else { W(TVDC, (u32) how << 13); W(TDATA(r), a); }
+}
+
+void trd(r)                                /* DATA r in full */
+	int r;
+{
+	W(TVDC, (u32) VT_IN0); R(TDATA(r), (u32) ALL);
+	W(TVDC, (u32) VT_IN1); R(TDATA(r), (u32) ALL);
+}
+
+void tval(r, cls)                          /* DATA r: a value of class cls (0..99) */
+	int r, cls;
+{
+	u32 lo, hi, v;
+	int k;
+
+	if (cls < 40) { v = tfltm(); twr(r, 2, v, (u32) 0); return; }
+	if (cls < 65) { traw(&lo, &hi, 6, 11); twr(r, 4, lo, hi); return; }
+	if (cls < 85) {                        /* mixed: integer, fixed, float, raw */
+		k = rn(4);
+		if (k == 3) { traw(&lo, &hi, 6, 11); twr(r, 4, lo, hi); return; }
+		if (k == 2) v = tfltm();
+		else { v = rnd(); v = sext(v, ri(8, 30)); }
+		twr(r, k, v, (u32) 0);
+		return;
+	}
+	k = rn(2);
+	if (k) { v = tflt(); twr(r, 2, v, (u32) 0); }
+	else { traw(&lo, &hi, 0, 15); twr(r, 4, lo, hi); }
+}
+
+int ttype()                                /* an illegal VDC type: 3, 6 or 7 */
+{
+	int t;
+
+	t = rn(3);
+	return t == 0 ? 3 : t + 5;
+}
+
+/* tdata: each data type written and read back, raw and as every type */
+void s_tdata(idx)
+	int idx;
+{
+	int r, k, t, c, p;
+	u32 v, lo, hi;
+
+	tecpro();
+	r = rn(64);
+	k = rn(100);
+	if (k < 16) { v = tint(); twr(r, 0, v, (u32) 0); }
+	else if (k < 32) { v = tint(); twr(r, 1, v, (u32) 0); }
+	else if (k < 56) { v = tflt(); twr(r, 2, v, (u32) 0); }
+	else if (k < 70) { traw(&lo, &hi, 0, 15); twr(r, 4, lo, hi); }
+	else if (k < 78) {                     /* halves that disagree, in either order */
+		lo = rnd();
+		hi = rnd();
+		if (pct(50)) { W(TVDC, (u32) VT_IN0); W(TDATA(r), lo); W(TVDC, (u32) VT_IN1); W(TDATA(r), hi); }
+		else { W(TVDC, (u32) VT_IN1); W(TDATA(r), hi); W(TVDC, (u32) VT_IN0); W(TDATA(r), lo); }
+	} else if (k < 84) {                   /* one half over a known value */
+		traw(&lo, &hi, 0, 15); twr(r, 4, lo, hi);
+		v = rnd();
+		t = pct(50) ? VT_IN0 : VT_IN1;
+		W(TVDC, (u32) t); W(TDATA(r), v);
+	} else if (k < 90) {                   /* a write in an illegal type */
+		t = ttype();
+		v = rnd();
+		W(TVDC, (u32) t << 13); W(TDATA(r), v);
+	} else {                               /* a vertex register: y, z or w into DATA01..03 */
+		t = rn(3);
+		p = rn(5);
+		c = ri(1, 3);
+		k = rn(2);
+		v = t == 2 ? tflt() : tint();
+		W(TVX(t, p, k, c), v);
+		r = c;
+	}
+	R(TCLIP, (u32) ALL);                   /* did the write raise an exception */
+	R(STATUS, (u32) SM);
+	trd(r);
+	for (t = 0; t < 3; t++) {              /* as an integer, fixed, float */
+		W(TCLIP, (u32) 0);
+		W(TVDC, (u32) t << 13); R(TDATA(r), (u32) ALL);
+		R(TCLIP, (u32) ALL);
+	}
+	R(STATUS, (u32) SM);
+	if (pct(15)) {                         /* a read in an illegal type */
+		t = ttype();
+		W(TVDC, (u32) t << 13); R(TDATA(r), (u32) ALL);
+	}
+	if (pct(10)) trd(r);                   /* reads change nothing */
+}
+
+/* tmul: one product, C = A x B (COMMAND1, m = n = 1) */
+void s_tmul(idx)
+	int idx;
+{
+	int a, b, c, k, t, r, cls;
+	u32 lo, hi, cmd;
+
+	tecpro();
+	a = rn(64);
+	b = rn(63);
+	if (b >= a) b++;
+	k = rn(100);
+	c = k < 80 ? rn(64) : k < 90 ? a : b;
+	for (t = 0; t < 2; t++) {
+		r = t ? b : a;
+		cls = rn(100);
+		if (cls < 40) { traw(&lo, &hi, 5, 12); twr(r, 4, lo, hi); }
+		else tval(r, cls);
+	}
+	if (c != a && c != b) { traw(&lo, &hi, 0, 15); twr(c, 4, lo, hi); }   /* C's old value */
+	k = rn(100);
+	t = k < 70 ? 2 : k < 80 ? 0 : k < 90 ? 1 : 4 + rn(2);   /* the type while it runs */
+	W(TVDC, (u32) t << 13);
+	W(TCLIP, (u32) 0);
+	k = rn(2);                             /* I11: 1 or -1 */
+	cmd = (u32) k << 27 | (u32) a << 16 | (u32) b << 8 | (u32) c;
+	W(TCMD(0), cmd);
+	trd(c);
+	R(TCLIP, (u32) ALL);
+	R(STATUS, (u32) SM);
+	if (pct(10)) { k = rn(4); R(TCMD(k), (u32) ALL); }
+}
+
+int tuse[64];
+
+int tspan(p, cnt, st, mark)                /* elements p, p+st, ..: any in use? mark them */
+	int p, cnt, st, mark;
+{
+	int i, hit;
+
+	hit = 0;
+	for (i = 0; i < cnt; i++) {
+		if (tuse[p + i * st]) hit = 1;
+		if (mark) tuse[p + i * st] = 1;
+	}
+	return hit;
+}
+
+/* tdot: C (1 x n) = A (1 x m) . I . B (m x n) through COMMAND1..4 */
+void s_tdot(idx)
+	int idx;
+{
+	int k, st, m, n, sg, ap, bp, cp, i, tries, ovl, cls, t;
+	u32 lo, hi, v, cmd;
+
+	tecpro();
+	k = rn(4);
+	st = k + 1;                            /* A's and C's elements are st apart */
+	m = ri(1, 4);
+	n = ri(1, 4);
+	sg = rn(16);
+	ovl = pct(15);                         /* else A, B and C apart */
+	for (tries = 0; ; tries++) {
+		ap = rn(64 - (m - 1) * st);
+		bp = rn(64 - m * n + 1);
+		cp = rn(64 - (n - 1) * st);
+		for (i = 0; i < 64; i++) tuse[i] = 0;
+		i = tspan(ap, m, st, 1);
+		i |= tspan(bp, m * n, 1, 1);
+		i |= tspan(cp, n, st, 0);
+		if (ovl || !i || tries >= 40) break;
+	}
+	cls = rn(100);
+	if (cls < 12 && m >= 2) {              /* a sum that cancels: B ones, A x and nearly -x */
+		v = tfltm();
+		twr(ap, 2, v, (u32) 0);
+		v ^= 0x80000000;
+		k = rn(100);
+		if (k < 70) { t = rn(12); v ^= (u32) 1 << t; }
+		twr(ap + st, 2, v, (u32) 0);
+		for (i = 2; i < m; i++) tval(ap + i * st, 0);
+		for (i = 0; i < m * n; i++) twr(bp + i, 2, (u32) FONE, (u32) 0);
+	} else {
+		for (i = 0; i < m; i++) tval(ap + i * st, cls);
+		for (i = 0; i < m * n; i++) tval(bp + i, cls);
+	}
+	for (i = 0; i < 64; i++) tuse[i] = 0;
+	tspan(ap, m, st, 1);
+	tspan(bp, m * n, 1, 1);
+	for (i = 0; i < n; i++)                /* C's old values, where nothing else is */
+		if (!tuse[cp + i * st]) { traw(&lo, &hi, 0, 15); twr(cp + i * st, 4, lo, hi); }
+	k = rn(100);
+	t = k < 80 ? 2 : rn(2);
+	W(TVDC, (u32) t << 13);
+	W(TCLIP, (u32) 0);
+	cmd = (u32) (m - 1) << 30 | (u32) (n - 1) << 28 | (u32) sg << 24 | (u32) ap << 16 |
+	      (u32) bp << 8 | (u32) cp;
+	W(TCMD(st - 1), cmd);
+	for (i = 0; i < n; i++) trd(cp + i * st);
+	R(TCLIP, (u32) ALL);
+	R(STATUS, (u32) SM);
+}
+
+u32 tcoord(kind, c)                        /* a vertex coordinate of a kind: c 0 x .. 3 w */
+	int kind, c;
+{
+	u32 v;
+	int k;
+
+	k = rn(100);
+	if (kind == 2) {
+		if (c == 3 && k < 50) { v = FONE; k = rn(2); return k ? v : v ^ 0x80000000; }
+		return k < 85 ? tfltm() : tflt();
+	}
+	if (k < 80) { v = (u32) ri(-3000, 3000); if (kind == 1) { v <<= 16; v |= rnd() & 0xFFFF; } }
+	else v = tint();
+	if (c == 3 && k < 40) { v = kind == 1 ? (u32) 0x10000 : (u32) 1; }
+	return v;
+}
+
+/* tmv: the vertex pipeline: MV matrix, relative points, clip check, divide, VDC */
+void s_tmv(idx)
+	int idx;
+{
+	int i, j, h, z, dv, rows, cols, mp, vp, vk, vm, kind, t, rel, nv, r, k, e, cls, vn;
+	u32 mv, vdc, clip, v, lo, hi;
+
+	tecpro();
+	i = rn(2); rows = i ? 4 : 3;
+	j = rn(4); cols = j + 1;
+	h = pct(30);
+	z = pct(30);
+	dv = pct(15);
+	vm = pct(25);
+	vk = rn(2);
+	vn = vk ? 6 : 4;
+	mp = ri(11, 64 - rows * cols);
+	for (k = 0; k < 40; k++) {             /* the VDC matrix apart from MV's */
+		vp = ri(11, 64 - vn);
+		if (vp + vn <= mp || vp >= mp + rows * cols) break;
+	}
+	k = rn(100);
+	clip = k < 50 ? (u32) 0 : rnd() & 0x01030303;
+	for (r = 0; r < 11; r++) { traw(&lo, &hi, 6, 11); twr(r, 4, lo, hi); }   /* old values */
+	cls = rn(100);
+	for (k = 0; k < rows * cols; k++) {
+		e = rn(100);
+		if (cls < 55) {                    /* the kind of matrix software loads */
+			if (e < 35) twr(mp + k, 2, (u32) 0, (u32) 0);
+			else if (e < 55) { v = FONE; e = rn(2); twr(mp + k, 2, e ? v : v ^ 0x80000000, (u32) 0); }
+			else tval(mp + k, 0);
+		} else tval(mp + k, cls);
+	}
+	for (k = 0; k < vn; k++) tval(vp + k, 0);
+	k = rn(100);
+	t = k < 60 ? 2 : rn(2);
+	mv = (u32) dv << 15 | (u32) h << 13 | (u32) z << 12 | (u32) i << 10 | (u32) j << 8 | (u32) mp;
+	vdc = (u32) t << 13 | (u32) vm << 12 | (u32) vk << 8 | (u32) vp;
+	W(TMV, mv); W(TVDC, vdc); W(TCLIP, clip);
+	nv = ri(1, 2);
+	for (; nv > 0; nv--) {
+		kind = rn(3);
+		t = rn(5);
+		rel = pct(30);
+		k = rn(100);
+		if (k < 70) {                      /* as software does: z, w, then y, then x */
+			if (pct(40)) { v = tcoord(kind, 2); W(TVX(kind, t, rel, 2), v); }
+			if (pct(30)) { v = tcoord(kind, 3); W(TVX(kind, t, rel, 3), v); }
+			v = tcoord(kind, 1); W(TVX(kind, t, rel, 1), v);
+			v = tcoord(kind, 0); W(TVX(kind, t, rel, 0), v);
+		} else if (k < 85) {               /* y z w in any order, x last */
+			for (e = 0; e < 3; e++) {
+				r = ri(1, 3);
+				v = tcoord(kind, r); W(TVX(kind, t, rel, r), v);
+			}
+			v = tcoord(kind, 0); W(TVX(kind, t, rel, 0), v);
+		} else if (k < 95) {               /* x first: it transforms what is there */
+			v = tcoord(kind, 0); W(TVX(kind, t, rel, 0), v);
+			v = tcoord(kind, 1); W(TVX(kind, t, rel, 1), v);
+		} else { v = tcoord(kind, 0); W(TVX(kind, t, rel, 0), v); }
+	}
+	for (r = 0; r < 11; r++) trd(r);
+	R(TCLIP, (u32) ALL);
+	R(TMV, (u32) ALL);
+	R(STATUS, (u32) SM);
+}
+
+/* tclip: CLIPCHECK as a register, and the clip check of points against the unit pyramid */
+static u32 tcm[] = { 0xBF800000, 0x3F800000, 0, 0x3F7FFFFF, 0x3F800001, 0xBF7FFFFF, 0xBF800001,
+                     0x3FC00000, 0xBFC00000, 0x3F000000, 0xBF000000, 0x40000000, 0xC0000000 };
+
+void s_tclip(idx)
+	int idx;
+{
+	int k, n, i, j, h, c;
+	u32 v, w, clip;
+
+	tecpro();
+	if (idx < 300) {                       /* written and read back */
+		v = rnd();
+		k = rn(100);
+		if (k < 60) v &= 0x81FFFFFF;
+		W(TCLIP, v); R(TCLIP, (u32) ALL);
+		R(STATUS, (u32) SM);
+		v = rnd();
+		W(TCLIP, v); R(TCLIP, (u32) ALL);
+		return;
+	}
+	i = rn(2);                             /* rows */
+	j = rn(4);                             /* columns - 1 */
+	h = pct(60);
+	k = rn(100);
+	clip = k < 70 ? (u32) 0x01030303 : rnd() & 0x01FFFFFF;
+	for (k = 0; k < 16; k++) {             /* the identity, at DATA16 (column by column) */
+		n = rn(100);
+		if (n < 85) twr(16 + k, 2, (k % (i ? 5 : 4)) == 0 ? (u32) FONE : (u32) 0, (u32) 0);
+		else tval(16 + k, 0);
+	}
+	W(TMV, (u32) h << 13 | (u32) i << 10 | (u32) j << 8 | (u32) 16);
+	W(TVDC, (u32) VT_FLT);
+	W(TCLIP, clip);
+	n = ri(1, 4);
+	for (; n > 0; n--) {
+		k = rn(13); w = tcm[k];
+		if (pct(15)) w ^= 0x80000000;
+		W(TVX(2, T_POINT, 0, 3), w);
+		for (c = 2; c >= 0; c--) {
+			k = rn(100);
+			if (k < 70) { k = rn(13); v = tcm[k]; }
+			else v = tfltm();
+			W(TVX(2, T_POINT, 0, c), v);
+		}
+		R(TCLIP, (u32) ALL);
+	}
+	R(STATUS, (u32) SM);
+	for (k = 4; k < 8; k++) trd(k);
+}
+
+/* tauto: vertices transformed and autoloaded into the FBC, then drawn */
+void s_tauto(idx)
+	int idx;
+{
+	struct at a;
+	int j, k, n, i, kind, t, t0, rel, s, vm, p;
+	u32 v, sc, fr;
+	float f;
+
+	randat(&a);
+	if (pct(60)) a.rop = (a.rop & 0xFFFF0000) | 0xCCCC;
+	prologue(&a, 1);
+	W(TCLIP, (u32) 0);
+	k = rn(100);
+	j = k < 80 ? 1 : rn(4);                /* columns - 1: y and x autoloaded when j >= 1 */
+	k = rn(100);                           /* scale: 1, 1/2, 2, -1 */
+	s = k < 55 ? 0 : k < 70 ? 1 : k < 85 ? 2 : 3;
+	sc = s == 0 ? (u32) FONE : s == 1 ? (u32) 0x3F000000 : s == 2 ? (u32) 0x40000000 : (u32) 0xBF800000;
+	/* a 3-row matrix at DATA34 (as xnews's identity at 0x22): x' = s x + tx, y' = s y + ty */
+	for (k = 0; k < 3 * (j + 1); k++) twr(34 + k, 2, (u32) 0, (u32) 0);
+	twr(34, 2, sc, (u32) 0);
+	if (j >= 1) twr(34 + 4, 2, sc, (u32) 0);
+	k = rn(3);
+	v = k == 0 ? (u32) CX : k == 1 ? (u32) CX << 16 : (u32) 0;
+	twr(34 + 2, k == 2 ? 2 : k, k == 2 ? (u32) 0x440C0000 : v, (u32) 0);   /* 560.0 = CX */
+	if (j >= 1) {
+		k = rn(3);
+		v = k == 0 ? (u32) CY : k == 1 ? (u32) CY << 16 : (u32) 0;
+		twr(34 + 5, k == 2 ? 2 : k, k == 2 ? (u32) 0x43960000 : v, (u32) 0);   /* 300.0 = CY */
+	}
+	vm = 0;
+	W(TMV, (u32) 0x4000 | (u32) j << 8 | (u32) 34);
+	W(TVDC, (u32) VT_FLT | (u32) vm << 12);
+	t0 = rn(4);                            /* point, line, triangle or quadrilateral */
+	n = t0 == T_POINT ? ri(1, 3) : ri(2, 5);
+	for (i = 0; i < n; i++) {
+		kind = rn(3);
+		t = i == 0 && t0 != T_POINT && pct(50) ? T_POINT : t0;
+		rel = i > 0 && pct(25);
+		for (k = 1; k >= 0; k--) {         /* y, then x */
+			p = ri(-36, 36);
+			fr = rnd() & 0xFFFF;
+			if (rel) { p /= 3; }
+			if (kind == 0) v = (u32) p;
+			else if (kind == 1) v = (u32) p << 16 | fr;
+			else { f = (float) p + (float) fr / 65536.0; v = *(u32 *) &f; }   /* exact */
+			W(TVX(kind, t, rel, k), v);
+		}
+		if (t0 == T_LINE && i > 0) G((u32) SM);
+		if (t0 == T_POINT) G((u32) SM);
+	}
+	if (t0 == T_TRI || t0 == T_QUAD) G((u32) SM);
+	I();
+	for (i = 0; i < 4; i++) { R(XR(i), (u32) ALL); R(YR(i), (u32) ALL); }
+	R(MISC, (u32) MISCM);
+	trd(4); trd(5);
+	R(TCLIP, (u32) ALL);
+	D();
+}
+
 struct suite *findsuite(name)
 	char *name;
 {
@@ -809,6 +1327,7 @@ void gentest(s, seed, idx)
 u32 crctab[256], crc;
 int rawmode, timeouts;
 int sparse;                                /* raw -s: dumps list only pixels unlike the fill */
+int nodump;                                /* raw -n: no dumps printed (still checksummed) */
 int bgop;                                  /* the last fill: 'C' or 'F', and its colour/seed */
 u32 bgv;
 
@@ -979,22 +1498,23 @@ void play()
 			break;
 		case 'D':
 			cbyte('D');
-			if (rawmode) printf(sparse ? "D %d %d %d %d s\n" : "D %d %d %d %d\n", o->a, o->b, o->w, o->h);
+			if (rawmode && !nodump) printf(sparse ? "D %d %d %d %d s\n" : "D %d %d %d %d\n", o->a, o->b, o->w, o->h);
 			for (y = o->b; y < o->b + o->h; y++) {
 				for (x = o->a; x < o->a + o->w; x += 4) {
 					v = *pixw(x, y);
 					for (k = 24; k >= 0; k -= 8) {
 						n = (int) (v >> k) & 0xFF;
 						cbyte(n);
-						if (rawmode && !sparse) printf("%02x", n);
+						if (nodump) ;
+						else if (rawmode && !sparse) printf("%02x", n);
 						else if (rawmode && n != (bgop == 'C' ? (int) (bgv & 0xFF) :
 						                          hpix(x + 3 - k / 8, y, bgv)))
 							printf("P %d %d %02x\n", x + 3 - k / 8, y, n);
 					}
 				}
-				if (rawmode && !sparse) printf("\n");
+				if (rawmode && !sparse && !nodump) printf("\n");
 			}
-			if (rawmode && sparse) printf(".\n");
+			if (rawmode && sparse && !nodump) printf(".\n");
 			break;
 		}
 	}
@@ -1207,7 +1727,7 @@ int range(p, lo, hi)                       /* "N" or "N-M" */
 
 void usage()
 {
-	fprintf(stderr, "usage: cg6vec [-f] [-s] [-d dev] info | list | io OPS... | run SUITE [SEED [N [FIRST]]] |\n");
+	fprintf(stderr, "usage: cg6vec [-f] [-s] [-n] [-d dev] info | list | io OPS... | run SUITE [SEED [N [FIRST]]] |\n");
 	fprintf(stderr, "              raw SUITE SEED IDX|N-M... | gen SUITE SEED [N [FIRST]]\n");
 	exit(2);
 }
@@ -1227,6 +1747,7 @@ main(argc, argv)
 	while (argc > 0 && argv[0][0] == '-') {
 		if (strcmp(argv[0], "-f") == 0) fake = 1;
 		else if (strcmp(argv[0], "-s") == 0) sparse = 1;
+		else if (strcmp(argv[0], "-n") == 0) nodump = 1;
 		else if (strcmp(argv[0], "-d") == 0 && argc > 1) { dev = argv[1]; argv++; argc--; }
 		else usage();
 		argv++; argc--;

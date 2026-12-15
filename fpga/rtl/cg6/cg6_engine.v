@@ -24,6 +24,13 @@
 // Blits read each source row into a line buffer, then write the destination row, rows
 // bottom-up when the destination is lower, so overlapping copies are right.
 //
+// Memory moves in bursts (sdram.v A_BURST): a span's destination words (when a written plane
+// depends on d) are read into the span buffer, the output words are computed one a clock back
+// into it, and then written out; a blit's source row comes into the line buffer the same way.
+// Bursts stop at 32 words and at 256-word SDRAM rows. A FONT word (32 pixels) thus takes
+// about 50 clocks, not about 190 a word at a time: a host write held behind it must stay
+// well inside the 3/60's bus timeout (about 3.2 us, docs/cg6.md).
+//
 // The engine copies every attribute when it takes a command (cmd_take), so the registers may
 // change while it runs.
 `default_nettype none
@@ -59,13 +66,18 @@ module cg6_engine (
     output wire        busy,
     output reg         pick_hit,
 
-    // SDRAM (through cg6_core's arbiter): strobe, fields held until m_ack
+    // SDRAM (through cg6_core's arbiter): strobe, fields held until m_ack, which comes with
+    // the burst's last word; m_rvalid marks each word read, m_wtake each word written (the
+    // next word's m_wdata/m_be follow from that clock edge on)
     output reg         m_req,
     output reg         m_we,
     output reg  [18:0] m_addr,
-    output reg  [31:0] m_wdata,
-    output reg  [3:0]  m_be,
+    output reg  [5:0]  m_len,
+    output wire [31:0] m_wdata,
+    output wire [3:0]  m_be,
     input  wire        m_ack,
+    input  wire        m_rvalid,
+    input  wire        m_wtake,
     input  wire [31:0] m_rdata
 );
     localparam K_POINT = 3'd0, K_LINE = 3'd1, K_POLY = 3'd2, K_RECT = 3'd3,
@@ -100,54 +112,87 @@ module cg6_engine (
     reg signed [17:0] sp_y, sp_xl, sp_xr, sp_sy, sp_dlt;
     reg [1:0]   sp_src;
 
-    localparam SP_IDLE = 4'd0, SP_CLIP = 4'd1, SP_RS = 4'd2, SP_RSW = 4'd3, SP_LB0 = 4'd4,
-               SP_LB1 = 4'd5, SP_LB2 = 4'd6, SP_LBW = 4'd7, SP_CALC = 4'd8, SP_DR = 4'd9,
-               SP_W = 4'd10, SP_WW = 4'd11, SP_NEXT = 4'd12, SP_DONE = 4'd13, SP_CLIP2 = 4'd14;
+    localparam SP_IDLE = 4'd0, SP_CLIP = 4'd1, SP_CLIP2 = 4'd2, SP_CH = 4'd3, SP_CH2 = 4'd4,
+               SP_CH3 = 4'd5, SP_RQ = 4'd6, SP_RW = 4'd7, SP_PRE = 4'd8, SP_PRE2 = 4'd9,
+               SP_CMP = 4'd10, SP_FL = 4'd11, SP_DONE = 4'd12;
+    // memory phase of a span: 0 blit source -> lb, 1 destination -> sb, 2 sb -> destination
+    localparam PH_SRC = 2'd0, PH_DST = 2'd1, PH_WR = 2'd2;
     reg [3:0]   ss;
+    reg [1:0]   ph;
     reg signed [17:0] y, xl, xr, sy, dlt;
     reg [1:0]   src;
     reg [8:0]   wl, wr, wx;
     reg [1:0]   fl, fr;
     reg [18:0]  rowbase, srcbase;
     reg [15:0]  prow;
-    reg signed [15:0] sw, swr;
-    reg [31:0]  lo, dreg, sreg;
+    reg [31:0]  lo, sreg;
     reg [3:0]   mreg;
     reg signed [17:0] cxl, cxr;            // the span clipped (SP_CLIP -> SP_CLIP2)
     reg         yin;
     reg [4:0]   fsa;                       // font: (4*wx - x0) mod 32, the word's rotation
+    // bursts (SP_CH .. SP_RW): words cw..cl of the row at cbase, in chunks
+    reg signed [15:0] cw, cl;
+    reg [18:0]  cbase, c_addr;
+    reg [9:0]   c_rem;                     // words left, cl - cw + 1
+    reg [5:0]   c_min;                     // min(c_rem, 32)
+    reg [8:0]   c_tob;                     // words to the end of the SDRAM row
+    reg         c_last;                    // this chunk is the phase's last
+    reg [8:0]   ridx;                      // buffer index of the next word read
+    reg [8:0]   wptr, wptr1;               // span buffer index of the next word written, +1
+    reg         wphase;
+    reg [3:0]   flc;                       // SP_FL: pipeline drain
 
-    // blit line buffer: source words of one row, indexed by source word mod 512
+    // blit line buffer: source words of one row, indexed by source word mod 512. lbr runs two
+    // words ahead of wx, so in SP_CMP lo = lb[wx+dw] and lb_q = lb[wx+dw+1].
     reg [31:0]  lb [0:511];
     reg [31:0]  lb_q;
+    reg [8:0]   lbr;
     wire signed [15:0] dw = dlt[17:2];
-    wire [8:0]  lb_ra = wx + dw[8:0] + 9'd1;
-    always @(posedge clk) lb_q <= lb[lb_ra];
-    always @(posedge clk) if (ss == SP_RSW && m_ack) lb[sw[8:0]] <= m_rdata;
+    always @(posedge clk) lb_q <= lb[lbr];
+    always @(posedge clk) if (ph == PH_SRC && m_rvalid) lb[ridx] <= m_rdata;
 
-    // clip of the incoming span (SP_CLIP)
+    // span buffer: {byte mask, word}. Written by a destination read, then by the compute
+    // pipeline; read by the compute pipeline (d), then by the write bursts.
+    reg [35:0]  sbuf [0:511];
+    reg [35:0]  sb_q;
+    wire [8:0]  sb_ra = wphase ? (m_wtake ? wptr1 : wptr) : wx;
+    reg         v1, v2;                    // compute pipeline: stage 1 (sreg, mreg, sb_q), 2 (wout)
+    reg [8:0]   wx1, wx2;
+    reg [35:0]  wout;
+    wire        sb_we = (ph == PH_DST && m_rvalid) || v2;
+    wire [8:0]  sb_wa = v2 ? wx2 : ridx;
+    wire [35:0] sb_wd = v2 ? wout : {4'h0, m_rdata};
+    always @(posedge clk) sb_q <= sbuf[sb_ra];
+    always @(posedge clk) if (sb_we) sbuf[sb_wa] <= sb_wd;
+    assign m_wdata = sb_q[31:0];
+    assign m_be    = sb_q[35:32];
+
+    // clip of the incoming span (SP_CLIP); the window is already within the frame buffer
     wire signed [17:0] cminx = s_cminx, cmaxx = s_cmaxx, cminy = s_cminy, cmaxy = s_cmaxy;
-    wire signed [17:0] xl_c0 = (xl > cminx) ? xl : cminx;
-    wire signed [17:0] xl_c  = (xl_c0 > 0) ? xl_c0 : 18'sd0;
-    wire signed [17:0] xr_c0 = (xr < cmaxx) ? xr : cmaxx;
-    wire signed [17:0] xr_c  = (xr_c0 < 18'sd1151) ? xr_c0 : 18'sd1151;
-    wire        y_in  = y >= cminy && y <= cmaxy && y >= 0 && y <= 18'sd1023;
+    wire signed [17:0] xl_c  = (xl > cminx) ? xl : cminx;
+    wire signed [17:0] xr_c  = (xr < cmaxx) ? xr : cmaxx;
+    wire        y_in  = y >= cminy && y <= cmaxy;
     wire [3:0]  prow_i = y[3:0] + s_ay;
     wire signed [17:0] sxl = cxl + dlt, sxr = cxr + dlt;
 
-    // per-word source and mask (SP_CALC)
-    wire [3:0]  pbase = {wx[1:0], 2'b00} + s_ax;
-    wire [31:0] prot2 = {prow, prow} << pbase;
-    wire [3:0]  pat4 = (s_patt == 2'd1) ? 4'h0 : (s_patt == 2'd3) ? prot2[31:28] : 4'hF;
+    // per-word source and mask (SP_CMP, word wx)
+    // the pattern row is rotated by alignx once a span (SP_CLIP2); a word takes its nibble 3 - (wx & 3)
+    wire [31:0] prot = {prow, prow} << s_ax;
+    wire [3:0]  pnib = (wx[1:0] == 2'd0) ? prow[15:12] : (wx[1:0] == 2'd1) ? prow[11:8] :
+                       (wx[1:0] == 2'd2) ? prow[7:4] : prow[3:0];
+    wire [3:0]  pat4 = (s_patt == 2'd1) ? 4'h0 : (s_patt == 2'd3) ? pnib : 4'hF;
     // a font row runs x0..x1 and repeats its word: pixel x0+k takes bit 31-(k mod 32)
     // (colour1) or byte k mod 4 (colour8) (measured: all 800 font tests)
     wire [63:0] fsh = {c_fw, c_fw} << fsa;
     wire [63:0] fsh8 = {c_fw, c_fw} << {fsa[1:0], 3'b000};
+    // the blit's word straight from the line buffer (BSRAM): kept apart from the font and
+    // pattern words so that it passes one byte shift and one mux
     wire [63:0] fun = {lo, lb_q} << {dlt[1:0], 3'b000};
+    (* keep *) wire [31:0] s_blit = fun[63:32];
     wire [3:0]  s1 = (src == SRC_F1) ? fsh[63:60] : pat4;
-    wire [31:0] s_word = (src == SRC_F8)   ? fsh8[63:32] :
-                         (src == SRC_BLIT) ? fun[63:32] :
-                         {{8{s1[3]}}, {8{s1[2]}}, {8{s1[1]}}, {8{s1[0]}}};
+    (* keep *) wire [31:0] s_other = (src == SRC_F8) ? fsh8[63:32] :
+                                    {{8{s1[3]}}, {8{s1[2]}}, {8{s1[1]}}, {8{s1[0]}}};
+    wire [31:0] s_word = (src == SRC_BLIT) ? s_blit : s_other;
     wire [3:0]  m_pix  = s_pixmask[{~wx[2:0], 2'b00} +: 4];
     wire [3:0]  m_span;
     generate for (gi = 0; gi < 4; gi = gi + 1) begin : g_span   // m_span[3-gi] = pixel gi
@@ -155,21 +200,36 @@ module cg6_engine (
     end endgenerate
     wire [3:0]  m_word = m_span & m_pix;
 
-    // raster op (SP_W)
+    // raster op (stage 1 -> 2): d is the word read into the span buffer, or 0 when no
+    // written plane depends on it
+    wire [31:0] dsel = s_needd ? sb_q[31:0] : 32'h0;
     wire [31:0] rop_out;
     genvar gl;
     generate for (gl = 0; gl < 4; gl = gl + 1) begin : g_lane
         for (gi = 0; gi < 8; gi = gi + 1) begin : g_plane
-            wire sb = sreg[8*gl + gi], db = dreg[8*gl + gi];
+            wire sb = sreg[8*gl + gi], db = dsel[8*gl + gi];
             assign rop_out[8*gl + gi] = s_pm[gi] ? t_rop[4*gi + {sb, db}] : db;
         end
     end endgenerate
 
+    // compute pipeline (runs whatever the state; SP_CMP feeds it)
+    always @(posedge clk) begin
+        pick_hit <= 1'b0;
+        v2 <= v1 && !s_pick;
+        if (v1) begin
+            wout <= {mreg, rop_out}; wx2 <= wx1;
+            if (s_pick && mreg != 4'h0) pick_hit <= 1'b1;
+        end
+        if (rst) v2 <= 1'b0;
+    end
+
     always @(posedge clk) begin
         sp_done  <= 1'b0;
-        pick_hit <= 1'b0;
         m_req    <= 1'b0;
-        if (rst) ss <= SP_IDLE;
+        v1       <= 1'b0;
+        if (m_wtake) begin wptr <= wptr1; wptr1 <= wptr1 + 1'b1; end
+        if (m_rvalid) ridx <= ridx + 1'b1;
+        if (rst) begin ss <= SP_IDLE; wphase <= 1'b0; end
         else case (ss)
         SP_IDLE: if (sp_go) begin
             y <= sp_y; xl <= sp_xl; xr <= sp_xr; sy <= sp_sy; dlt <= sp_dlt; src <= sp_src;
@@ -183,47 +243,68 @@ module cg6_engine (
             ss <= SP_CLIP2;
         end
         SP_CLIP2: begin
+            prow <= prot[31:16];
             wl <= cxl[10:2]; wr <= cxr[10:2]; fl <= cxl[1:0]; fr <= cxr[1:0];
             wx <= cxl[10:2];
             fsa <= {cxl[4:2], 2'b00} - vx[0][4:0];
-            sw <= sxl[17:2]; swr <= sxr[17:2];
             if (!yin || cxl > cxr) ss <= SP_DONE;
-            else if (src == SRC_BLIT) ss <= SP_RS;
-            else ss <= SP_CALC;
+            else if (src == SRC_BLIT) begin                 // source row first
+                ph <= PH_SRC; cw <= sxl[17:2]; cl <= sxr[17:2]; cbase <= srcbase; ss <= SP_CH;
+            end else if (s_needd && !s_pick) begin
+                ph <= PH_DST; cw <= {7'h0, cxl[10:2]}; cl <= {7'h0, cxr[10:2]}; cbase <= rowbase;
+                ss <= SP_CH;
+            end else begin lbr <= cxl[10:2] + dw[8:0]; ss <= SP_PRE; end
         end
-        SP_RS: begin
-            m_req <= 1'b1; m_we <= 1'b0; m_addr <= srcbase + {{3{sw[15]}}, sw}; m_be <= 4'hF;
-            ss <= SP_RSW;
+        // ---- one burst: words cw.. (at most 32, not past the SDRAM row)
+        SP_CH: begin
+            c_addr <= cbase + {{3{cw[15]}}, cw};
+            c_rem  <= cl - cw + 1'b1;
+            ridx <= cw[8:0];
+            ss <= SP_CH2;
         end
-        SP_RSW: if (m_ack) begin
-            if (sw == swr) ss <= SP_LB0;
-            else begin sw <= sw + 1'b1; ss <= SP_RS; end
+        SP_CH2: begin
+            c_min <= (c_rem < 10'd32) ? c_rem[5:0] : 6'd32;
+            c_tob <= 9'd256 - c_addr[7:0];
+            ss <= SP_CH3;
         end
-        SP_LB0: begin wx <= wl - 1'b1; ss <= SP_LB1; end    // lb_q <- lb[wl + dw]
-        SP_LB1: ss <= SP_LB2;
-        SP_LB2: begin lo <= lb_q; wx <= wl; ss <= SP_LBW; end
-        SP_LBW: ss <= SP_CALC;                              // lb_q <- lb[wx + dw + 1]
-        SP_CALC: begin
-            sreg <= s_word; mreg <= m_word;
-            if (m_word == 4'h0) ss <= SP_NEXT;
-            else if (s_pick) begin pick_hit <= 1'b1; ss <= SP_NEXT; end
-            else if (s_needd) begin
-                m_req <= 1'b1; m_we <= 1'b0; m_addr <= rowbase + wx; m_be <= 4'hF;
-                ss <= SP_DR;
-            end else begin dreg <= 32'h0; ss <= SP_W; end
+        SP_CH3: begin
+            m_len  <= ({3'b000, c_min} <= c_tob) ? c_min : c_tob[5:0];
+            c_last <= ({3'b000, c_min} <= c_tob) && ({4'h0, c_min} == c_rem);
+            ss <= SP_RQ;
         end
-        SP_DR: if (m_ack) begin dreg <= m_rdata; ss <= SP_W; end
-        SP_W: begin
-            m_req <= 1'b1; m_we <= 1'b1; m_addr <= rowbase + wx; m_be <= mreg; m_wdata <= rop_out;
-            ss <= SP_WW;
+        SP_RQ: begin
+            m_req <= 1'b1; m_we <= (ph == PH_WR); m_addr <= c_addr;
+            ss <= SP_RW;
         end
-        SP_WW: if (m_ack) ss <= SP_NEXT;
-        SP_NEXT: begin
-            if (wx == wr) ss <= SP_DONE;
-            else begin
-                wx <= wx + 1'b1; fsa <= fsa + 5'd4;
-                if (src == SRC_BLIT) begin lo <= lb_q; ss <= SP_LBW; end
-                else ss <= SP_CALC;
+        SP_RW: if (m_ack) begin
+            cw <= cw + {10'h0, m_len};
+            if (!c_last) ss <= SP_CH;
+            else case (ph)
+                PH_SRC: if (s_needd && !s_pick) begin
+                    ph <= PH_DST; cw <= {7'h0, wl}; cl <= {7'h0, wr}; cbase <= rowbase; ss <= SP_CH;
+                end else begin lbr <= wl + dw[8:0]; ss <= SP_PRE; end
+                PH_DST: begin lbr <= wl + dw[8:0]; ss <= SP_PRE; end
+                default: begin wphase <= 1'b0; ss <= SP_DONE; end
+            endcase
+        end
+        // ---- compute: lb_q catches up (two clocks), then a word a clock
+        SP_PRE:  begin lbr <= lbr + 1'b1; ss <= SP_PRE2; end
+        SP_PRE2: begin lbr <= lbr + 1'b1; lo <= lb_q; ss <= SP_CMP; end
+        SP_CMP: begin
+            v1 <= 1'b1; sreg <= s_word; mreg <= m_word; wx1 <= wx;
+            lbr <= lbr + 1'b1; lo <= lb_q;
+            if (wx == wr) begin flc <= 4'd0; ss <= SP_FL; end
+            else begin wx <= wx + 1'b1; fsa <= fsa + 5'd4; end
+        end
+        SP_FL: begin                                        // stage 1, 2 and the buffer write
+            flc <= flc + 1'b1;
+            if (flc == 4'd3) begin
+                if (s_pick) ss <= SP_DONE;
+                else begin
+                    ph <= PH_WR; cw <= {7'h0, wl}; cl <= {7'h0, wr}; cbase <= rowbase;
+                    wptr <= wl; wptr1 <= wl + 1'b1; wphase <= 1'b1;
+                    ss <= SP_CH;
+                end
             end
         end
         default: begin sp_done <= 1'b1; ss <= SP_IDLE; end  // SP_DONE
@@ -244,13 +325,14 @@ module cg6_engine (
     // y-monotone quadrilaterals to the engine: a row has one span).
     reg         e_hz [0:3], e_xm [0:3], e_ng [0:3];
     reg signed [17:0] e_yt [0:3], e_yb [0:3], e_xmn [0:3], e_xmx [0:3];
-    reg signed [17:0] e_dq [0:3], e_dq1 [0:3], e_qi [0:3];
+    reg signed [17:0] e_dq [0:3], e_qi [0:3];
     reg [17:0]  e_dy [0:3], e_dr [0:3], e_ri [0:3];
     reg signed [18:0] e_drm [0:3];                   // dr - D
     reg signed [17:0] e_q [0:3], e_q0 [0:3], e_q1 [0:3];  // X(y+1/2) after P_QB; y-1/2; y
     reg [17:0]  e_r [0:3], e_r0 [0:3], e_r1 [0:3];
     reg signed [17:0] e_lo [0:3], e_hi [0:3];
     reg         e_act [0:3], e_cl [0:3];
+    reg  [3:0]  e_ge;                                // r1 >= dy, the y-major pixel's carry (P_QB)
 
     // set-up of edge pe
     reg [1:0]   pe;
@@ -273,22 +355,26 @@ module cg6_engine (
     wire signed [17:0] st_q0 [0:3], st_q1 [0:3];
     wire [17:0] st_r0 [0:3], st_r1 [0:3];
     function signed [17:0] stq(input signed [17:0] q, input [17:0] r, input [17:0] dr,
-                               input signed [18:0] drm, input signed [17:0] dq,
-                               input signed [17:0] dq1);
+                               input signed [18:0] drm, input signed [17:0] dq);
         reg signed [18:0] a2;
-        begin a2 = $signed({1'b0, r}) + drm; stq = (a2 >= 0) ? q + dq1 : q + dq; end
+        reg [18:0] t;
+        begin
+            a2 = $signed({1'b0, r}) + drm;
+            t = {q, 1'b1} + {dq, !a2[18]};                 // q + dq, + 1 on a carry
+            stq = t[18:1];
+        end
     endfunction
     function [17:0] str(input [17:0] r, input [17:0] dr, input signed [18:0] drm);
         reg signed [18:0] a2;
         begin a2 = $signed({1'b0, r}) + drm; str = (a2 >= 0) ? a2[17:0] : r + dr; end
     endfunction
     generate for (gi = 0; gi < 4; gi = gi + 1) begin : g_qstep
-        // P_QA: from the state, or X(yt - 1/2) on the edge's first row
+        // P_QL: X(y - 1/2), from the state or X(yt - 1/2) on the edge's first row; P_QA: X(y)
         wire ld = (qy == e_yt[gi]);
         assign st_q0[gi] = ld ? e_qi[gi] : e_q[gi];
         assign st_r0[gi] = ld ? e_ri[gi] : e_r[gi];
-        assign st_q1[gi] = stq(st_q0[gi], st_r0[gi], e_dr[gi], e_drm[gi], e_dq[gi], e_dq1[gi]);
-        assign st_r1[gi] = str(st_r0[gi], e_dr[gi], e_drm[gi]);
+        assign st_q1[gi] = stq(e_q0[gi], e_r0[gi], e_dr[gi], e_drm[gi], e_dq[gi]);
+        assign st_r1[gi] = str(e_r0[gi], e_dr[gi], e_drm[gi]);
     end endgenerate
 
     // ================================================================ primitive sequencer
@@ -298,7 +384,7 @@ module cg6_engine (
                P_MM2 = 5'd10, P_MM3 = 5'd11, P_E0 = 5'd12, P_E0B = 5'd13, P_E0C = 5'd14,
                P_EDIV = 5'd15, P_E1 = 5'd16, P_E4 = 5'd17, P_E5 = 5'd18,
                P_QA = 5'd19, P_QB = 5'd20, P_QC = 5'd21, P_QD = 5'd22, P_QE = 5'd23,
-               P_QF = 5'd24, P_QG = 5'd25, P_QW = 5'd26;
+               P_QF = 5'd24, P_QG = 5'd25, P_QW = 5'd26, P_QL = 5'd27;
     reg [4:0]   ps;
     assign busy = (ps != P_IDLE);
 
@@ -310,14 +396,12 @@ module cg6_engine (
     // rectangle and blit extents (P_START)
     wire signed [17:0] v0x = vx[0], v0y = vy[0], v1x = vx[1], v1y = vy[1];
     wire signed [17:0] v2x = vx[2], v2y = vy[2], v3x = vx[3], v3y = vy[3];
-    // rows clamped to the clip window and the frame buffer
+    // rows clamped to the clip window, itself within the frame buffer (P_START)
     function signed [17:0] cl_top(input signed [17:0] t, input signed [15:0] cmin);
         cl_top = (t > cmin) ? t : cmin;
-        if (cl_top < 0) cl_top = 0;
     endfunction
     function signed [17:0] cl_bot(input signed [17:0] b, input signed [15:0] cmax);
         cl_bot = (b < cmax) ? b : cmax;
-        if (cl_bot > 18'sd1023) cl_bot = 18'sd1023;
     endfunction
 
     // quadrilateral set-up: the edge's ends (P_E0), from the upper end (P_E0B)
@@ -330,7 +414,7 @@ module cg6_engine (
         wire signed [17:0] q0 = e_q0[gi], q1 = e_q1[gi], q2 = e_q[gi];
         wire nz0 = e_r0[gi] != 0, nz1 = e_r1[gi] != 0, nz2 = e_r[gi] != 0;
         wire signed [17:0] cr = q1 + nz1;                           // the crossing
-        wire signed [17:0] pym = q1 + (e_r1[gi] >= e_dy[gi]);       // y-major pixel
+        wire signed [17:0] pym = q1 + e_ge[gi];                     // y-major pixel
         assign rw_lo[gi] = s_nonovl ? cr : e_hz[gi] ? e_xmn[gi] : !e_xm[gi] ? pym :
                            e_ng[gi] ? q2 + 1'b1 : q0 + nz0;
         assign rw_hi[gi] = s_nonovl ? cr : e_hz[gi] ? e_xmx[gi] : !e_xm[gi] ? pym :
@@ -364,7 +448,14 @@ module cg6_engine (
             end
             ps <= P_START;
         end
-        P_START: case (c_kind)
+        P_START: begin
+          // the clip window within the frame buffer (0..1151, 0..1023): max(t, cmin, 0) is
+          // max(t, max(cmin, 0)), so every later clamp is one comparison
+          if (s_cminx < 0) s_cminx <= 16'sd0;
+          if (s_cmaxx > 16'sd1151) s_cmaxx <= 16'sd1151;
+          if (s_cminy < 0) s_cminy <= 16'sd0;
+          if (s_cmaxy > 16'sd1023) s_cmaxy <= 16'sd1023;
+          case (c_kind)
             K_FONT: begin
                 sp_go <= 1'b1; sp_y <= v0y; sp_xl <= v0x; sp_xr <= v1x;
                 sp_src <= (s_data == 2'd1) ? SRC_F8 : SRC_F1;
@@ -386,7 +477,8 @@ module cg6_engine (
                 pe <= 2'd0;
                 ps <= P_MM2;
             end
-        endcase
+          endcase
+        end
         P_WAIT: if (sp_done) ps <= P_END;
         // ---------------------------------------------------- blit set-up
         P_S2: begin                                         // the destination rectangle
@@ -457,7 +549,7 @@ module cg6_engine (
             e_xm[pe] <= (q_ng ? -q_dx : q_dx) >= $signed(q_dy);
             e_yt[pe] <= q_yt; e_yb[pe] <= q_yb; e_xmn[pe] <= q_xmn; e_xmx[pe] <= q_xmx;
             e_dy[pe] <= q_dy;
-            e_dq[pe] <= q_dq; e_dq1[pe] <= q_dq + 18'sd1;
+            e_dq[pe] <= q_dq;
             e_dr[pe] <= q_dr; e_drm[pe] <= $signed({1'b0, q_dr}) - $signed({1'b0, q_D});
             // X(yt - 1/2) = xt - dx/D: floor -dq - (dr != 0), remainder D - dr (or 0)
             e_qi[pe] <= q_xt - q_dq - (q_dr != 0);
@@ -465,24 +557,26 @@ module cg6_engine (
             ps <= P_E5;
         end
         P_E5: begin
-            if (pe == 2'd3) ps <= (qy_vis > qy_end) ? P_END : P_QA;
+            if (pe == 2'd3) ps <= (qy_vis > qy_end) ? P_END : P_QL;
             else begin pe <= pe + 1'b1; ps <= P_E0; end
         end
         // ---------------------------------------------------- quadrilateral: rows
-        P_QA: begin                                         // X(y-1/2), X(y)
-            for (i = 0; i < 4; i = i + 1) begin
-                e_q0[i] <= st_q0[i]; e_r0[i] <= st_r0[i];
-                e_q1[i] <= st_q1[i]; e_r1[i] <= st_r1[i];
-            end
+        P_QL: begin                                         // X(y-1/2)
+            for (i = 0; i < 4; i = i + 1) begin e_q0[i] <= st_q0[i]; e_r0[i] <= st_r0[i]; end
+            ps <= P_QA;
+        end
+        P_QA: begin                                         // X(y)
+            for (i = 0; i < 4; i = i + 1) begin e_q1[i] <= st_q1[i]; e_r1[i] <= st_r1[i]; end
             ps <= P_QB;
         end
         P_QB: begin                                         // X(y+1/2): the next row's start
             for (i = 0; i < 4; i = i + 1) begin
-                e_q[i] <= stq(e_q1[i], e_r1[i], e_dr[i], e_drm[i], e_dq[i], e_dq1[i]);
+                e_q[i] <= stq(e_q1[i], e_r1[i], e_dr[i], e_drm[i], e_dq[i]);
                 e_r[i] <= str(e_r1[i], e_dr[i], e_drm[i]);
+                e_ge[i] <= (e_r1[i] >= e_dy[i]);
             end
             if (qy >= qy_vis) ps <= P_QC;
-            else begin qy <= qy + 1'b1; ps <= P_QA; end     // above the clip window
+            else begin qy <= qy + 1'b1; ps <= P_QL; end     // above the clip window
         end
         P_QC: begin
             for (i = 0; i < 4; i = i + 1) begin
@@ -520,11 +614,11 @@ module cg6_engine (
                 sp_go <= 1'b1; sp_y <= qy; sp_xl <= f_lo; sp_xr <= f_hi; sp_src <= SRC_PAT;
                 ps <= P_QW;
             end else if (qy >= qy_end) ps <= P_END;
-            else begin qy <= qy + 1'b1; ps <= P_QA; end
+            else begin qy <= qy + 1'b1; ps <= P_QL; end
         end
         P_QW: if (sp_done) begin
             if (qy >= qy_end) ps <= P_END;
-            else begin qy <= qy + 1'b1; ps <= P_QA; end
+            else begin qy <= qy + 1'b1; ps <= P_QL; end
         end
         default: ps <= P_IDLE;                              // P_END
         endcase

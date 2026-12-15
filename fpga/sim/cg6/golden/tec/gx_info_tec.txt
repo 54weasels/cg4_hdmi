@@ -1,0 +1,6 @@
+FHC     60810bbb  id 60  rev 8  1152 wide  cpu 68020  test 1 (11,11)  dst-off
+FBC+0   60810bbb
+HCMISC  00030789
+MISC    00229540  STATUS 00018911  RASTEROP a9800000
+TEC     MV 00000000  CLIP 10000000  VDC 00000000
+cg6vec version 1, box 96x80 at (512,256), stride 1152

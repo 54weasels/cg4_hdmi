@@ -10,8 +10,8 @@ instantiates `cg6_core.v` when the build defines `CARD_CG6` (`make CARD=cg6`).
 | `cg6_thc.v` | The FHC config and ID, plus the THC: HCMISC (vsync, interrupt, video enable), timing registers and cursor position. |
 | `cg6_cursor.v` | The 32×32 two-plane hardware cursor, overlaid on scan-out. |
 | `cg6_fbc.v` | FBC registers: attributes, the vertex queue, DRAWSTATUS/BLITSTATUS/FONT command start, CLIPCHECK and STATUS. |
-| `cg6_engine.v` | The drawing engine, 4 pixels per SDRAM word. It draws points, lines, rectangles, 3/4-vertex polygons, blits and COLOR1/COLOR8 font rows. It applies the raster op, plane and pixel masks, pattern and clip. |
-| `cg6_tec.v` | TEC registers only, for now: VDC and both data banks. They are stored and read back, but nothing is computed yet. |
+| `cg6_engine.v` | The drawing engine, 4 pixels per SDRAM word. It draws points, lines, rectangles, 3/4-vertex polygons, blits and COLOR1/COLOR8 font rows. It applies the raster op, plane and pixel masks, pattern and clip. A span moves through SDRAM in bursts of up to 32 words: the destination words it needs are read into a span buffer, the output is computed a word a clock, then written out. |
+| `cg6_tec.v` | The TEC, bit for bit as `../../hosttest/cg6/analysis/tecmodel.py`: 36-bit data registers in BSRAM, a 32×32 multiply on four DSPs, a byte-normalising accumulator, and a sequencer that runs COMMAND, the vertex transform (MV), clip check, VDC, the divide and autoload as dot products. COMMAND and X writes are posted; `cg6_core.v` holds FBC and TEC accesses while it runs and does autoload's FBC writes. |
 
 Register reads not answered by a block come from the shadow copy in `cg6_core.v`.
 

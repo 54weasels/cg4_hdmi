@@ -3,6 +3,9 @@
 #   make                  CG4 bitstream  -> build/cg4/cg4_hdmi.fs
 #   make CARD=cg6         CG6 bitstream  -> build/cg6/cg6_hdmi.fs
 #   make flash CARD=...   write that card's bitstream to the module's flash (default cg4)
+#   make CARD=cg6 SEED=n  place with another seed (remove build/cg6/pnr.json first): the CG6
+#                         fills 70% of the logic, and a seed can fail placement or miss 81 MHz
+#                         by a hair; another one usually won't. The CG4 keeps nextpnr's default
 #
 # Both cards run on the same board, pins and clocks (rtl/common/top.v); only the core differs.
 OSS     ?= $(HOME)/Documents/oss-cad-suite/bin
@@ -21,6 +24,7 @@ ifeq ($(CARD),cg4)
 else ifeq ($(CARD),cg6)
   CARD_RTL  = $(CG6_RTL)
   CARD_DEFS = -DCARD_CG6
+  SEED     ?= 1
   ifeq ($(strip $(CG6_RTL)),)
     $(error CARD=cg6: the CG6 core is not written yet (rtl/cg6/ is empty, see rtl/cg6/README.md))
   endif
@@ -42,7 +46,8 @@ $(B)/top.json: $(RTL) Makefile
 
 $(B)/pnr.json: $(B)/top.json cg4_hdmi.cst cg4_hdmi.sdc
 	$(OSS)/nextpnr-himbaechel --json $< --write $@ --device $(DEVICE) \
-	    --vopt family=$(FAMILY) --vopt cst=cg4_hdmi.cst --sdc cg4_hdmi.sdc -l $(B)/nextpnr.log
+	    --vopt family=$(FAMILY) --vopt cst=cg4_hdmi.cst --sdc cg4_hdmi.sdc $(if $(SEED),--seed $(SEED)) \
+	    -l $(B)/nextpnr.log
 
 $(FS): $(B)/pnr.json
 	$(OSS)/gowin_pack -d $(FAMILY) -o $@ $<

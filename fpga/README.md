@@ -5,11 +5,11 @@ Target: Tang Nano 20K (GW2AR-LV18QN88C8/I7). Spec: `../docs/architecture.md` (CG
 
 The board can carry one of two cards, chosen at build time. Both use the same pins, clocks,
 bus sequencer, SDRAM controller, RAMDAC and HDMI output (`rtl/common/`). Only the core differs:
-`rtl/cg4/` is the CG4, `rtl/cg6/` will be the CG6 (GX). `CARD` defaults to `cg4`.
+`rtl/cg4/` is the CG4, `rtl/cg6/` the CG6 (GX). `CARD` defaults to `cg4`.
 
 ```
 make                  # CG4 bitstream -> build/cg4/cg4_hdmi.fs (yosys + nextpnr-himbaechel + apicula)
-make CARD=cg6         # CG6 bitstream -> build/cg6/cg6_hdmi.fs (stops with a message until rtl/cg6 has a core)
+make CARD=cg6         # CG6 bitstream -> build/cg6/cg6_hdmi.fs (placed with SEED=1; SEED=n for another)
 make load [CARD=...]  # program SRAM (volatile) over the module's USB
 make flash [CARD=...] # program the module's flash, then read it back
 make sim              # all testbenches (Icarus Verilog); make -C sim DUMP=1 ... also writes VCDs
@@ -47,7 +47,7 @@ The tools are described in `hosttest/README.md`. How each problem was found is i
 | `rtl/cg4/cg4_core.v` | the CG4: wires everything together; power-up test-pattern fill; bench debug registers |
 | `rtl/cg4/cg4_bus.v` | the CG4's regions on the shared sequencer: colour, planes and Bt458 ports; Bt458 register select for both layouts |
 | `rtl/cg4/cg4_decode.v` | U1005 region/DSACK decode, U1008-U1010 byte lanes (decompiled fuse maps), textbook plane lanes |
-| `rtl/cg6/` | the CG6 (GX), to come: see `rtl/cg6/README.md` |
+| `rtl/cg6/` | the CG6 (GX): see `rtl/cg6/README.md` |
 | `cg4_hdmi.cst` / `.sdc` | pins (from `tools/design.py`) and clock constraints, for every card |
 
 Resources and timing in build 12111840:
@@ -84,7 +84,7 @@ or its phase ever changes, re-check with `cg4dbg test`.
 ## Testbenches (`sim/`)
 
 `sim/common/` holds the 68030 host and board model (`p4_sig.vh`, `p4_host.vh`), the SDRAM model
-and `tb_tmds`; `sim/cg4/` the CG4's benches. The CG6's will go in `sim/cg6/`.
+and `tb_tmds`; `sim/cg4/` the CG4's benches and `sim/cg6/` the CG6's.
 
 - **`tb_p4`**: a 68030 master with dynamic bus sizing, on a model of the board's buffers
   (U1-U8 with delays). It checks:

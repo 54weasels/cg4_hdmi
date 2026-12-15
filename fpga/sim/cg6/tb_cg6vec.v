@@ -146,7 +146,8 @@ module tb_cg6vec;
         end
         $fclose(fout);
         $display("tb_cg6vec: %0d tests played (%0t)", tests, $time);
-        $display("bus: AS->DSACK read %0d..%0d ns, write %0d..%0d ns", rmin, rmax, wmin, wmax);
+        $display("bus: AS->DSACK read %0d..%0d ns, write %0d..%0d ns, %0d over %0d ns (the 3/60 times out at about 3200)",
+                 rmin, rmax, wmin, wmax, nlong, LONG_NS);
         $finish;
     end
 endmodule

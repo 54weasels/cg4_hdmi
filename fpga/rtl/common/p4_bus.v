@@ -28,7 +28,12 @@
 `default_nettype none
 module p4_bus #(
     parameter SETTLE = 3,                    // clocks from buffer enable to sampling FD
-    parameter GAP    = 1                     // dead clocks between two FD drivers
+    parameter GAP    = 1,                    // dead clocks between two FD drivers
+    // 1: a cycle the CPU gives up on (bus timeout: AS- rises before DSACK) is finished without
+    // DSACK and without enabling U8; otherwise the card's late answer enabled DSACK into the
+    // next cycle, whichever device it was for. A card that can hold a cycle long (the CG6)
+    // needs this; 0 keeps the CG4 as it was proven (and is logically the same, yosys equiv).
+    parameter ABORT_SAFE = 0
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -112,10 +117,12 @@ module p4_bus #(
     reg [3:0]  t;                            // per-state timer
     reg [31:0] rd;                           // read data to present (D31..0)
     reg        ahi_ok;                       // U2 has been on long enough to sample
+    reg        abrt;                         // ABORT_SAFE: AS- rose during this cycle
 
     always @(posedge clk) begin
         t_req <= 1'b0;
         if (t != 4'hF) t <= t + 4'd1;           // saturating
+        if (ABORT_SAFE != 0 && st != S_IDLE && as_neg) abrt <= 1'b1;
         if (rst) begin
             st <= S_IDLE; t <= 0; ahi_ok <= 1'b0;
             n_oe_al <= 1; n_oe_ah <= 1; n_oe_dl <= 1; n_oe_dh <= 1;
@@ -139,6 +146,7 @@ module p4_bus #(
                     n_oe_ah <= 1'b1;
                     ahi_ok  <= 1'b0;
                     busy    <= 1'b1;
+                    abrt    <= 1'b0;
                     st <= S_ALO_GAP; t <= 0;
                 end
             end
@@ -175,7 +183,7 @@ module p4_bus #(
             S_WAIT: begin
                 if (t_ack) begin
                     rd <= t_rdata;
-                    st <= write ? S_DSACK : S_LDL;
+                    st <= (ABORT_SAFE != 0 && (abrt || as_neg)) ? S_END : write ? S_DSACK : S_LDL;
                     t <= 0;
                 end
             end
@@ -192,12 +200,19 @@ module p4_bus #(
                 if (t == 4'd2) begin ck_h <= 1'b0; fd_oe <= 1'b0; st <= S_RDEN; t <= 0; end
             end
             S_RDEN: begin
-                n_en_rd <= 1'b0;
-                if (t >= 4'd1) begin st <= S_DSACK; t <= 0; end
+                // given up while U5/U6 were loaded: never enable U8 (the next cycle may be on)
+                if (ABORT_SAFE != 0 && (abrt || as_neg)) st <= S_END;
+                else begin
+                    n_en_rd <= 1'b0;
+                    if (t >= 4'd1) begin st <= S_DSACK; t <= 0; end
+                end
             end
             S_DSACK: begin
-                n_en_dsk <= 1'b0;
-                if (as_neg) st <= S_END;
+                if (ABORT_SAFE != 0 && abrt) st <= S_END;          // given up while being read
+                else begin
+                    n_en_dsk <= 1'b0;
+                    if (as_neg) st <= S_END;
+                end
             end
             S_IGN: if (as_neg) st <= S_END;
             S_END: begin
