@@ -9,7 +9,7 @@ bus sequencer, SDRAM controller, RAMDAC and HDMI output (`rtl/common/`). Only th
 
 ```
 make                  # CG4 bitstream -> build/cg4/cg4_hdmi.fs (yosys + nextpnr-himbaechel + apicula)
-make CARD=cg6         # CG6 bitstream -> build/cg6/cg6_hdmi.fs (placed with SEED=1; SEED=n for another)
+make CARD=cg6         # CG6 bitstream -> build/cg6/cg6_hdmi.fs (SEED=5 first, else the best of SEEDS)
 make load [CARD=...]  # program SRAM (volatile) over the module's USB
 make flash [CARD=...] # program the module's flash, then read it back
 make sim              # all testbenches (Icarus Verilog); make -C sim DUMP=1 ... also writes VCDs
@@ -17,7 +17,12 @@ make clean [CARD=...] # removes build/<card> only
 ```
 The toolchain is OSS CAD Suite, expected at `~/Documents/oss-cad-suite` (override with `OSS=.../bin`).
 Each build stamps its date and time into `build/<card>/build_id.vh`. The Sun can read the CG4's
-stamp back with `hosttest/cg4dbg`.
+stamp back with `hosttest/cg4dbg`; the CG6 does not use it.
+
+The CG6 fills about 93% of the logic, and about half of all placement seeds fail at that fill.
+So it places through `place_seeds.sh`: `SEED` first, and if that fails every seed in `SEEDS` at
+once (`make CARD=cg6 SEEDS="1 2 3 4 5 6 7 8"`, the default), keeping the fastest that passes. It
+prints the seed to give as `SEED` next time. docs/cg6.md section 4 has the details.
 
 `build/cg4_hdmi.fs` and the other files directly in `build/` are build 12111840, the image
 verified on the 3/60 on 2026-12-11, kept as it was committed. New builds go to `build/<card>/`.

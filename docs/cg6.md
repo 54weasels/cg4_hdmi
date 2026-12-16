@@ -174,7 +174,7 @@ The card: a SPARCstation 1+ (Sun 4/65) running SunOS 4.1.4, with the GX in SBus 
   - Then D = w·N, and three times: F = 2 − D, N = N·F, D = D·F. r is the final N.
   - This is bit-exact for all 498 positive w probed (`io/tecrcp`, `io/tecdiv`) and for every positive 4-column divide in tmv. 1/1.0 = 0x00FFFFFF/8 and 1/3 = 0x55555555/7.
 - **Autoload:** the outputs are floored to integers and written to the FBC's **absolute** register of the same primitive (a relative point is already resolved). The source is DATA04/05, or DATA08/09 when VDC or the divide is on.
-- **The RTL** (`rtl/cg6/cg6_tec.v`) does all of this bit for bit as `tecmodel.py` does, gaps included. `teccmp.py` compares every read three ways (RTL, model, GX). On the six suites and the three divide probe sets the RTL never differs from the model. A 2D vertex (xnews, 3×2) holds the TEC for about 90 clocks (1.1 µs); a 4×4 one with VDC and the divide for about 500 (6 µs).
+- **The RTL** (`rtl/cg6/cg6_tec.v`) does all of this bit for bit as `tecmodel.py` does, gaps included. `teccmp.py` compares every read three ways (RTL, model, GX). On the six suites and the three divide probe sets the RTL never differs from the model. Since 2026-12-15 it is a pipeline, a term a clock (section 2, "The TEC's speed"): a 2D vertex (xnews, 3×2) takes 18 clocks (222 ns), the heaviest 4×4 one (divide, VDC and clip) 97 (1.2 µs), faster than the GX in every case measured.
 - **Still open:**
   - negative w (`io/tecneg`: the magnitude comes out 2^−23 + 1 LSB high for −2^k; not −w or ~w through the same steps);
   - the divide with fewer than 4 columns (DATA08 = 0 with 3 columns, history-dependent with 1; it looks like the microcode's schedule);
@@ -295,22 +295,28 @@ The first CG6 build in hardware (12131502), in the user's 3/60 with PROM 3.0.1 a
   - **In the 3/60 (2026-12-14):** SunView and its demos, `cursor_demo` and `canvas_demo` included, and OpenWindows and its demos all run without a fault (user). `cg6vec run regs 1` matches the GX on all 113 registers, with no timeouts. The ten drawing suites (regs first, 65 minutes) give the same checksums as 12132352 on the 3/60 in all 14,456 drawing tests, with no timeouts, so the bursts changed no drawing in hardware either. Against the GX: the known 60 blits and line 1362.
     The six TEC suites (4 minutes) give the same answers as 12132352 and the simulation in all 8,100 tests, with no timeouts: `tauto` checksum for checksum, and the five others once their STATUS reads carry this run's starting history, 0x00019212 (found by search: the one value that matches, and it matches all 7,300).
 - **Why the suites never timed out on the 3/60:** `cg6vec` interprets its vector file, so its accesses come microseconds apart and the engine has mostly finished before the next one. libpixrect's loops write back to back. The simulated host does too, so the simulation's holds are the ones to trust.
-- **Still open:** the TEC. A 4×4 vertex with VDC and the divide holds the FBC and the TEC for about 500 clocks (6 µs).
-  - In tmv, 479 writes are held over 2.5 µs, the longest 6.3 µs, mostly VDC and vertex writes. In tclip, the longest read is 2.65 µs.
-  - xnews draws 2D (about 1.1 µs), and cg6test passed, but a program that sends 3D vertices back to back would take bus errors.
-  - **The GX's TEC is 2–4 times faster** (measured 2026-12-14 with `fpga/hosttest/cg6/tectime.c`; output in `results/gx_tectime.txt`). The program sends the same vertex or COMMAND 100,000 times back to back and times the loop; the board's figure is its longest bus hold for the same sequence in `tb_cg6vec`. The GX's own TEC time lies between its loop time and that time less a plain write (403 ns).
+- **The TEC's speed.** Through build 12142104 the TEC ran its dot products one term at a time and held a 4×4 vertex with VDC and the divide for about 500 clocks (6 µs).
+  - In tmv, 479 writes were held over 2.5 µs, the longest 6.3 µs, mostly VDC and vertex writes. In tclip, the longest read was 2.65 µs.
+  - xnews draws 2D (about 1.1 µs), and cg6test passed, but a program that sent 3D vertices back to back would have taken bus errors.
+  - **The GX's TEC was 2–4 times faster** (measured 2026-12-14 with `fpga/hosttest/cg6/tectime.c`; output in `results/gx_tectime.txt`). The program sends the same vertex or COMMAND 100,000 times back to back and times the loop. The GX's own TEC time lies between its loop time and that time less a plain write (403 ns).
+  - **The GX holds too:** a STATUS read straight after a vertex never showed BUSY or FULL, in 300,000 reads after 3×2 vertices and 300,000 after the heaviest, and spinning on BUSY never spun. It holds the read until the TEC is done, as the board does. So the board's behaviour was right and only its speed was wrong.
+  - **The TEC was rewritten for speed (2026-12-15).** It is now a pipeline, a term a clock (`rtl/cg6/cg6_tec.v`'s header): up to four dot products run interleaved, each with its own accumulator context. Results go straight to their registers. The divide is a chain of small groups on a forwarding register, started on w while the MV's other columns finish. The clip check has its own comparator. It gives the same answers as before, bit for bit: the six suites (0 of 8,100 differ from the model), the three divide probe sets (raw output identical to the old RTL), `tb_cg6`, `tb_core` and `tb_p4`. In simulation, regs, the ten drawing suites and tauto give the same checksums as before in all 15,369 tests (regs = GX in all 113).
+  - It beats the GX's lower bound in every case. The board's figure is the TEC's busy time in `tb_cg6vec` (12.35 ns a clock); the old one is its longest bus hold for the same sequence.
 
-    | Case | GX loop, ns | GX less a write | Board, held ns |
-    |---|---|---|---|
-    | write DATA60 / read STATUS | 403 / 558 | | 379 / 355 |
-    | 3×2 x (xnews 2D), int or float | 650 | 247 | 873–911 |
-    | 4×4 x | 911 | 508 | 2,108 |
-    | 4×4 + clip | 1,170 | 767 | 2,553 |
-    | 4×4 + VDC | 1,213 | 810 | 3,071 |
-    | 4×4 + divide + VDC + clip (z, w, y, x: 2,528) | 1,820 | 1,417 | 6,219 |
-    | COMMAND1 1×1 / 4×4 | 564 / 1,127 | 161 / 724 | 379 / 1,997 |
+    | Case | GX loop, ns | GX less a write | Old TEC, held ns | TEC now, busy ns (clocks) |
+    |---|---|---|---|---|
+    | write DATA60 / read STATUS | 403 / 558 | | 379 / 355 | 379 / 355 (bus cycle) |
+    | 3×2 x (xnews 2D), int or float | 650 | 247 | 873–911 | **222** (18) |
+    | 4×4 x | 911 | 508 | 2,108 | **320** (26) |
+    | 4×4 + clip | 1,170 | 767 | 2,553 | **543** (44) |
+    | 4×4 + VDC | 1,213 | 810 | 3,071 | **506** (41) |
+    | 4×4 + divide + VDC + clip (z, w, y, x: 2,528) | 1,820 | 1,417 | 6,219 | **1,197** (97) |
+    | COMMAND1 1×1 / 4×4 | 564 / 1,127 | 161 / 724 | 379 / 1,997 | **123 / 308** (10 / 25) |
 
-  - **The GX holds too:** a STATUS read straight after a vertex never showed BUSY or FULL, in 300,000 reads after 3×2 vertices and 300,000 after the heaviest, and spinning on BUSY never spun. It holds the read until the TEC is done, as the board does. So the board's behaviour is right and only its speed is wrong: a TEC at least as fast as the GX's keeps every case under 1.5 µs.
+  - The longest holds now: in the six suites, 1.12 µs on a write (tmv) and 615 ns on a read (tauto). After the heaviest vertex, the next access waits at most 1.26 µs. All are well under the 3/60's 3.2 µs.
+  - **On the 3/60 (build 12151038, 2026-12-15):** the five TEC suites give the simulation's checksums in all 7,300 tests, with STATUS's history bits made equal (they started from 0x0001A414). tauto and regs give the same checksums as 12142104. No timeouts in any suite.
+  - tectime on the 3/60 (N 1,000,000; ns a write, the 3/60's own loop included): one vertex write 940 in every case up to 4×4 with VDC (the TEC is done before the 68020 writes again), 4×4 with divide, VDC and clip 1,260, its z,w,y,x 3,160, COMMAND1 1,940. A STATUS read costs 1,440 and a register write 1,480. The GX does the heaviest vertex in 1,820 ns with the SPARCstation's faster CPU. A poll after every heavy vertex never saw BUSY: the card holds the read until the TEC is done.
+  - The 3/60's clock ticks every 20 ms (tectime's step test says 1 µs), so short runs come out in whole microseconds: use N of a million.
 
 ### Not pinned down by any document or Sun software
 
@@ -336,41 +342,47 @@ These need a real GX to settle; an SBus GX is register-compatible. The FBC manua
 
 ## 4. FPGA budget
 
-### Our core, measured (2026-12-14)
+### Our core, measured (2026-12-15)
 
 `make CARD=cg6 B=build/cg6tec` (seed 1), placed and routed with nextpnr-himbaechel: build 12132352. It has everything in section 2, the TEC included, except PICK's test window and LINEAR/HRMONO. It was flashed on 2026-12-14 (section 2, "In the 3/60").
 
-Build 12142104 (`build/cg6burst`, seed 1, flashed 2026-12-14) adds the engine's SDRAM bursts and the bus abort handling (section 2, "The 3/60's bus timeout"). It uses 14,956 logic positions (72%), 7,788 FF and 12 BSRAM (the span buffer is the new one); clk makes 93.4 MHz and pclk 126.8 MHz. The CG4 built from the same source makes clk 117 MHz with the same 2,107 FF.
+Build 12142104 (`build/cg6burst`, seed 1, flashed 2026-12-14) adds the engine's SDRAM bursts and the bus abort handling (section 2, "The 3/60's bus timeout"). It uses 19,066 logic positions (92%: 14,956 LUT4 and 4,110 ALUs), 7,788 FF and 12 BSRAM (the span buffer is the new one); clk makes 93.4 MHz and pclk 126.8 MHz. The CG4 built from the same source makes clk 117 MHz with the same 2,107 FF.
+
+Build 12151038 (`build/cg6tec2`, seed 5, 2026-12-15) has the rewritten TEC (section 2, "The TEC's speed"); it was flashed into the 3/60's card on 2026-12-15 and passes there (section 2). The table is for it. The TEC takes 3,574 positions placed, against the old one's 2,963.
 
 | Resource | Used | Of | |
 |---|---|---|---|
-| Logic positions (LUT4, which counts each ALU's position too) | **14,632** | 20,736 | 70%: 10,476 LUTs, 4,028 ALUs, 128 for LUT RAM |
-| FF | 7,611 | 15,552 | 49% |
-| BSRAM | 11 | 46 | the TEC's register file is one |
-| LUT RAM (RAM16SDP4) | 32 | 648 | |
+| Logic positions (nextpnr's LUT4 + ALU) | **19,294** | 20,736 | 93%: 10,754 LUTs, 4,042 pass-through LUTs, 4,188 ALUs, 310 for LUT RAM |
+| FF | 8,072 | 15,552 | 52% |
+| BSRAM | 14 | 46 | the TEC's register file is four (two copies, so two read ports) |
+| LUT RAM (RAM16SDP4) | 41 | 648 | the TEC's accumulator contexts are nine |
 | DSP (MULT18X18) | 4 | 48 | the TEC's 32×32 multiply |
-| clk (engine, TEC, SDRAM, bus) | **93.5 MHz** | needs 81 | met, 15% margin |
-| pclk | 130 MHz | needs 75.6 (constraint 108) | met |
+| clk (engine, TEC, SDRAM, bus) | **94.9 MHz** | needs 81 | met, 17% margin |
+| pclk | 122.3 MHz | needs 75.6 (constraint 108) | met |
 
-**How full it is.** nextpnr's `LUT4` line already includes a position for every ALU (they sit in the same slots), so LUT4 + ALU counts the ALUs twice. The earlier figure for 12131601, "11,904 + 3,826 = 15,730 (76%)", made that mistake: it was 57% full. With the TEC, early builds placed at about 71% but failed often: about one seed in three could not be legalised, and the rest made 45–78 MHz. These changes brought it to 70% and 89–94 MHz on five seeds of six (2026-12-14), all checked against the full drawing regression and the TEC suites:
+**How full it is.** A tile has 8 logic positions, and an ALU takes one: slot k holds LUT k or ALU k, never both (checked on the placed netlist). nextpnr's `LUT4` line counts the LUTs, pass-throughs included, and LUT RAM, but not the ALUs, so the logic in use is LUT4 + ALU. This section used to say the opposite, and the percentages from it were LUT4 alone. Corrected: 12131601 was 76% full (the figure it was first given), 12142104 92%, 12151038 93%. In 12151038's placement, 2,580 of the 2,592 logic tiles hold logic and 1,755 are full. With the old TEC, early builds (about 71% by LUT4 alone) failed often: about one seed in three could not be legalised, and the rest made 45–78 MHz. These changes brought it to 89–94 MHz on five seeds of six (2026-12-14), all checked against the full drawing regression and the TEC suites:
 - the TEC's clip comparator in three stages, its add/subtracts as one carry chain each, and the register file's output only into registers;
 - the engine's clip window clamped to the frame buffer once a command, so each clamp is one comparison;
 - a polygon row's X(y − ½) registered in its own state (P_QL, one more clock a row), and the y-major carry registered a state early;
 - the pattern row rotated by alignx once a span, and the blit's source word kept apart (`keep`) from the font and pattern words.
 
-The seed matters at this fill. The Makefile uses `SEED=1` for the CG6. If a build fails to place or misses 81 MHz, try another seed, then the paths above.
+The seed matters at this fill. At 92–93% about half the seeds fail to legalise: 3 of 8 for 12142104's netlist, 5 of 8 for 12151038's (seeds 1–4 and 8). Others place but miss 81 MHz. The CG6 does not use the build stamp, so the same sources give the same netlist (a rebuild of 12151038 in another folder is identical cell for cell), and the same seed gives the same result. Any edit can reshuffle the netlist, though. The same TEC logic built from a copy of the tree, with one comment different, came out 74 LUTs apart and placed on different seeds.
+
+So the CG6 build places through `fpga/place_seeds.sh`. It tries `SEED` first (default 5, the best for 12151038: 94.9 MHz). If that fails, it tries every seed in `SEEDS` (default 1–8) at once and keeps the one with the fastest clk that passes. The other seeds' logs stay in `build/cg6/seeds/`, and it prints the seed to use as `SEED` next time. A run still going after `PLACE_LIMIT` seconds (1800) is stopped, because a failing legaliser sometimes searches for ever. If no seed passes, try more (`SEEDS="9 10 11 12"`), then the paths above. `--placer-heap-beta 0.8` rescued one of four failed seeds; a larger `--placer-heap-cell-placement-timeout` value means fewer attempts, not more.
+
+**The synthesis target.** abc9 (synth_gowin's LUT mapper) maps for the least depth, then saves area only on paths shallower than the design's deepest one. So that path, wherever it is, sets the area of everything else. The old TEC's divide seed (a 31-bit leading-one search, then a barrel shifter) was the deepest path, at about 12.6 ns in abc9's units. Making it shallow dropped the target to 11.6 ns and grew the rest of the design by 820 positions. The CG6 Makefile now runs synth_gowin's LUT mapping with a fixed target, `abc9 -D 13300` (`ABC9_D`, ps of abc9's own LUT and carry delays, no routing). With it the final TEC source is 19,216 positions instead of 20,509 (whole design, before the build stamp). 16 ns saves 186 more, but the critical paths move into the FBC (86.7 MHz); 13.3 ns gives 85–95 MHz. The CG4 still uses plain synth_gowin.
 
 Synthesis per block (yosys, not flattened; placement adds pass-through LUTs in front of flip-flops it cannot pair with their driver):
 
 | Block | LUT | ALU | FF |
 |---|---|---|---|
 | `cg6_engine` (spans, raster op, lines, polygons, blits, font) | 4,641 | 2,170 | 3,076 |
-| `cg6_tec` (registers, multiply, accumulator, sequencer) | 2,326 | 347 | 1,185 |
+| `cg6_tec` (register file, pipelined multiply-accumulate, divide chain, clip comparator, sequencer; 2026-12-15) | 2,846 | 416 | 1,415 |
 | `cg6_fbc` (registers, vertex queue, clip check) | 2,100 | 464 | 1,223 |
 | `cg6_core`, `cg6_thc`, `cg6_cursor`, `cg6_decode` | 652 | 32 | 355 |
 | shared: video, bt458, sdram, p4_bus, TMDS, LED, top | 1,875 | 512 | 1,933 |
 
-The TEC is a dedicated datapath, not the PicoRV32 firmware once planned (section 2, "TEC arithmetic"). It is four 18×18 DSPs and an accumulator, a sequence of dot products for each operation.
+The TEC is a dedicated datapath, not the PicoRV32 firmware once planned (section 2, "TEC arithmetic"). It is four 18×18 DSPs and a block-floating accumulator in a pipeline, a term a clock, with four accumulator contexts. Each operation is a sequence of dot products.
 
 Still to add: PICK's test window, and LINEAR/HRMONO. These are comparators and span-unit changes, a few hundred cells. If area or timing gets hard again, there is still room without dropping features:
 - the FBC's guard-band tests in 18 bits instead of 32 (exact whenever no coordinate is out of range, the only time they count; about 170 cells);
@@ -379,7 +391,8 @@ Still to add: PICK's test window, and LINEAR/HRMONO. These are comparators and s
 
 The first build failed timing at 55 MHz because of single-cycle set-up arithmetic. The rule now is **at most two carry chains per clock**. Set-up, which runs once per primitive or per polygon row, is spread over extra states. Indexed vertex writes take one more clock, with the base registered before the add. Two more rules came from the TEC builds:
 - a BSRAM's output (2.3 ns to data) goes into a register or through one mux, never into arithmetic;
-- abc9 maps for delay, so a small change can move a block's LUT count by hundreds. Compare variants by synthesising the whole design, not one module.
+- abc9 maps for delay, so a small change can move a block's LUT count by hundreds. Compare variants by synthesising the whole design at the Makefile's fixed target and counting LUT4 + ALU after packing (`nextpnr-himbaechel ... --pack-only`), not one module;
+- a flip-flop fed by anything but the LUT or ALU in its own position (another flip-flop, a DSP, a BSRAM, a MUX2) gets a pass-through LUT, a whole position. Plain register copies are not free: the TEC's 64-bit clip operand copies and its divide's copies of the MV results went for this.
 
 ### MiSTer GX, for comparison
 
