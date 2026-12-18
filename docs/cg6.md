@@ -2,9 +2,59 @@
 
 **Goal:** the same board, built with `make CARD=cg6`, is a P4 GX: Sun's "Lego", `cgsix`, boards 501-1374, 501-1505 and 501-1532. Host software must not be able to tell it from the original. That covers the boot PROM, the SunOS 4.1.x kernel, pixrect and SunView, OpenWindows, X11, sundiag, and XGL/PHIGS.
 
-The order of work is OpenWindows first, then SunView. The CG4 stays buildable and unchanged (`make`, the default).
+The CG4 stays buildable and unchanged (`make`, the default).
 
-**Status (2026-12-11):** analysis done, source tree split (`fpga/rtl/common`, `cg4`, `cg6`), no CG6 gateware yet.
+This document is the CG6's specification and the record of how it was checked. Section 1 covers the board, and section 2 what Sun's software needs, what a real GX was measured to do, and the bring-up in the 3/60. Sections 3 to 6 are the sources, the FPGA budget, the plan and the open questions. How to flash and use the card is in [getting-started.md](getting-started.md).
+
+## Status and performance
+
+**Release 1.0.0 (2026-12-18) is build 12151038**, `fpga/build/cg6tec2/cg6_hdmi.fs`. It was tested in a Sun 3/60 with boot PROM 3.0.1 and SunOS 4.1.1's GENERIC kernel:
+- the PROM console, the kernel's `cgsix0`, SunView and its demos, OpenWindows 2.0 and its demos, and the XGL 1.1 demos all run;
+- sundiag's `cg6test` passes. It was run on 12132352, the first build with the TEC; the TEC rewritten since gives the same results bit for bit (section 2, "The TEC's speed");
+- `cg6vec` (section 2 and `fpga/hosttest/cg6/README.md`):
+  - all 113 register tests match the real GX;
+  - of the 14,569 tests, 228 differ from the GX, all of them in corner cases not modelled yet: 60 blits whose source and destination differ in size, line 1362 (a triangle in an inverted clip window), and 6 tdot and 161 tmv tests (a divide by a negative w, a divide with fewer than four columns, and COMMANDs whose result overlaps their operands);
+  - on the 3/60, the card gives the simulation's results.
+
+Not done yet: PICK's test window and LINEAR/HRMONO (section 4). PHIGS hasn't been tried.
+
+**The TEC** is faster than the real GX's in every case measured. The GX's TEC time lies between its loop time in `tectime`, on a SPARCstation 1+, and that time less a plain register write. Ours is the TEC's busy time in simulation, at 12.35 ns a clock. Section 2, "The TEC's speed", has the method.
+
+| Case | Real GX, ns | This card, ns |
+|---|---|---|
+| 3×2 vertex (OpenWindows' 2D) | 247–650 | **222** |
+| 4×4 vertex | 508–911 | **320** |
+| 4×4 + clip check | 767–1,170 | **543** |
+| 4×4 + viewport (VDC) | 810–1,213 | **506** |
+| 4×4 + divide + VDC + clip check | 1,417–1,820 | **1,197** |
+| COMMAND1, 1×1 / 4×4 | 161–564 / 724–1,127 | **123 / 308** |
+
+In the 3/60 (`tectime`, a million iterations of each case), the 68020 sets the pace:
+- a vertex write takes 940 ns, the 3/60's own loop, in every case up to 4×4 with VDC: the TEC is done before the CPU writes again;
+- the heaviest vertex takes 1,260 ns, and a COMMAND1 1,940;
+- a STATUS read takes 1,440 ns and a register write 1,480.
+
+**The FBC** fills about 123 full screens a second (about 128 Mpixel/s), with or without a plane mask. A plane-masked fill reads and writes every word of the frame buffer. This was measured on the 3/60 from the console, five minutes for each mode, with build 12151543: 12151038 with diagnostic counters added, and the same drawing engine.
+
+**The bus:** the longest hold measured in simulation is about 2.1 µs, by `cursor_demo`'s FONT rows. After the heaviest vertex, the next access waits at most 1.26 µs. The 3/60 gives up on a cycle after 3.2 µs (section 2, "The 3/60's bus timeout").
+
+**Known issue: `xgl_logo`.**
+- **The symptom:** under OpenWindows with XGL 1.1's `xgl_logo` running, the whole screen goes black for just under a second, at random.
+- **What doesn't happen:**
+  - the monitor shows no "no signal" banner;
+  - the card's LED stays green;
+  - the Sun keeps running.
+- **When:** never without `xgl_logo`; the other XGL, SunView and OpenWindows demos don't do it.
+- **Ruled out:** a diagnostic build counted, through several blanks:
+  - no all-black frames;
+  - no HDMI PLL resets;
+  - no mode changes;
+  - no frames with video off.
+
+  The host's display registers (HCMISC, the DAC's mask, blink and command) didn't change either.
+- **No comparison:** a real GX can't be compared, because on a SPARCstation 1+ with XGL 2.0 `xgl_logo` doesn't run.
+
+It is still open.
 
 ## 1. The board needs no change
 
@@ -256,27 +306,27 @@ So matching these needs a model of the GX's source buffer. libpixrect and X neve
 
 ### In the 3/60 (2026-12-13)
 
-The first CG6 build in hardware (12131502), in the user's 3/60 with PROM 3.0.1 and the GENERIC SunOS 4.1.1_U1 kernel, which already has `cgsix0 at obmem 7 csr 0xff000000`:
+The first CG6 build in hardware (12131502), in the author's 3/60 with PROM 3.0.1 and the GENERIC SunOS 4.1.1_U1 kernel, which already has `cgsix0 at obmem 7 csr 0xff000000`:
 - The PROM console and the kernel came up on it; the kernel reported `cgsix0`. Text and OpenWindows drew correctly.
 - **The whole picture flickered on every console scroll and every large OpenWindows redraw.** A scroll is one full-screen blit. The engine shares SDRAM port A with the host and asks again within two clocks of each word, and port A always went before the video fetch, so the fetch waited for the whole blit. `tb_cg6` now checks `underrun` (it was set by its own rectangle tests already) and measures the fix: a line fetch took up to 3658 clocks against an 1458-clock line, and takes at most 727 with `sdram.v`'s `B_WAIT` = 64 (a video request waits at most 64 clocks). Build 12131601.
 - The cost: a font row that meets a line fetch takes longer, and the next FONT write is held until it is done, up to 6.0 µs (2.85 µs before). The 3/60's bus timeout is not documented. The vec bench's host now waits 10 µs before it calls a device absent, and prints the longest holds. (The timeout turned out to be about 3.2 µs, and these holds broke SunView: see below.)
-- With 12131601 the flicker is gone (user, 2026-12-13), and `cg6vec run all 1` on the 3/60 (50 minutes, no timeouts, no bus errors) gives the same checksum as the simulation in all 14,569 tests, the failing ones included: against the GX, everything matches except the known 60 blits, line 1362 and the 65 TEC register tests. The results are in `fpga/hosttest/cg6/results/p4_3_60_v1_s1.txt`. The first run differed in 1919 queue tests: Sun's 68020 cc evaluates function arguments right to left, so `s_queue`'s `vtx(t, 0, near(...), near(...), rn(2))` drew its random numbers in another order and the 3/60 played other tests. `cg6vec.c` now takes them into variables first; every suite generates byte for byte as before on the Mac and the SPARCstation.
+- With 12131601 the flicker is gone (the author, 2026-12-13), and `cg6vec run all 1` on the 3/60 (50 minutes, no timeouts, no bus errors) gives the same checksum as the simulation in all 14,569 tests, the failing ones included: against the GX, everything matches except the known 60 blits, line 1362 and the 65 TEC register tests. The results are in `fpga/hosttest/cg6/results/p4_3_60_v1_s1.txt`. The first run differed in 1919 queue tests: Sun's 68020 cc evaluates function arguments right to left, so `s_queue`'s `vtx(t, 0, near(...), near(...), rn(2))` drew its random numbers in another order and the 3/60 played other tests. `cg6vec.c` now takes them into variables first; every suite generates byte for byte as before on the Mac and the SPARCstation.
 - **The OpenWindows 2.0 logo and solitaire's drag outlines were missing** with 12131601. xnews draws NeWS paths through the TEC, whose arithmetic that build doesn't have; the GX has no overlay plane.
-- **Build 12132352, with the TEC (2026-12-14):** the logo and solitaire's drag outlines appear and look right (user). On the 3/60:
+- **Build 12132352, with the TEC (2026-12-14):** the logo and solitaire's drag outlines appear and look right (the author). On the 3/60:
   - `regs`: all 113 tests match the GX.
   - The six TEC suites give the same checksum as the simulation in all 8,100 tests. Against the GX they differ only in the model's known gaps: 6 tdot and 161 tmv tests.
   - The ten drawing suites give the same checksums as 12131601 on the 3/60 in all 14,456 drawing tests, so the timing changes to the engine (section 4) changed no drawing. Against the GX: the known 60 blits and line 1362.
   - No timeouts in any suite.
-  - **sundiag's `cg6test`** (1.13, 12/29/89) passes, run three times from the serial console with no window system: `/usr/diag/sundiag/cg6test v p`, "Stopped successfully", exit 0, 28.5 s of CPU a pass. Its subtests are the FBC, the TEC, lines, polygons, blits, a sine test, the colour map and a TEC 3D render. They draw through a mapping of the FBC, the TEC and the frame buffer (offset 0x70000000, 1130496 bytes), and report a failing pixel with its expected and actual values. The user watched the tests draw correctly.
+  - **sundiag's `cg6test`** (1.13, 12/29/89) passes, run three times from the serial console with no window system: `/usr/diag/sundiag/cg6test v p`, "Stopped successfully", exit 0, 28.5 s of CPU a pass. Its subtests are the FBC, the TEC, lines, polygons, blits, a sine test, the colour map and a TEC 3D render. They draw through a mapping of the FBC, the TEC and the frame buffer (offset 0x70000000, 1130496 bytes), and report a failing pixel with its expected and actual values. The author watched the tests draw correctly.
   - The TEC suites read STATUS, whose low bits keep the last draw's history: 0x00018911 after a visible draw, 0x0001A414 after a hidden one, 0x00019212 after the ten drawing suites (2026-12-14), 0 from reset in the simulation. The GX run, the 3/60 run and the simulation each started from a different one. Compare the TEC suites with those bits made equal (rewrite the raw `V 0010` reads), or the checksums of all five non-drawing suites differ.
 
 ### The 3/60's bus timeout (2026-12-14)
 
-- **SunView's `cursor_demo` and `canvas_demo` took bus errors** with 12132352 (user). The other SunView demos looked right. `cursor_demo` faulted at startup and dumped core on quit; `canvas_demo` dumped core at startup.
+- **SunView's `cursor_demo` and `canvas_demo` took bus errors** with 12132352 (the author). The other SunView demos looked right. `cursor_demo` faulted at startup and dumped core on quit; `canvas_demo` dumped core at startup.
   - Both cores stop in libpixrect's `cg6_rop` (libpixrect.so.2.11 at 0xdcca000; the PCs are `cg6_rop`+0x680 and +0x68c). That is the loop that draws a 1-bit image as FONT rows: X0, X1 = X0+31, Y0, then the row's FONT words, never waiting for the engine. The faulting instructions are a write to X1 and a FONT write.
   - With XOR, each 32-pixel word is 8 SDRAM reads and 8 writes. The engine did them one word at a time, about 186 clocks (2.3 µs), and up to 5.7 µs when a video line fetch came between. The next write is held all that time.
 - **The 3/60 gives up on a bus cycle after about 3.2 µs.** U107, the RESET PAL (1595-01), has a 6-bit counter clocked by the 20 MHz CPU clock. It counts while the cycle is in state S5 (C.S5- from the U114 cycle-state chain) and asserts BERR.T- at all ones, after 64 clocks.
-  - Sources: the user's 3/60 project (`~/Documents/PCBs/sun3_60`), `pal/decompiled/1595-01.EQN` and the board netlist.
+  - Sources: the author's 3/60 project: its decompiled `1595-01.EQN` and the board netlist.
   - The Sun-3 architecture manual leaves on-board timeouts to the implementation; it gives only the VMEbus's (at least 100 µs).
   - The CG4 never holds a cycle that long, and before the TEC nothing on the CG6 drew this way often enough to show.
 - **A second fault:** `p4_bus.v` didn't notice a cycle the CPU had given up on. The card's late answer then drove DSACK into the next cycle, whichever device it was for.
@@ -292,7 +342,7 @@ The first CG6 build in hardware (12131502), in the user's 3/60 with PROM 3.0.1 a
     - The vec bench counts cycles over 2.5 µs, and its host can give up on a cycle (`to_ns`, 3200 for the 3/60).
     - `tb_cg6` draws `cursor_demo`'s pattern and fails on any cycle over 2.5 µs. It also abandons a FONT write held behind a busy engine and checks that the next read gets its own data. Then it gives up on a read and on a write at every point of the cycle (4 ns steps) and checks the cycles after.
     - Both new tests fail on 12132352's RTL. With the old `p4_bus.v`, the read after the abandoned write gets 0xFFFFFFFF: the stale DSACK.
-  - **In the 3/60 (2026-12-14):** SunView and its demos, `cursor_demo` and `canvas_demo` included, and OpenWindows and its demos all run without a fault (user). `cg6vec run regs 1` matches the GX on all 113 registers, with no timeouts. The ten drawing suites (regs first, 65 minutes) give the same checksums as 12132352 on the 3/60 in all 14,456 drawing tests, with no timeouts, so the bursts changed no drawing in hardware either. Against the GX: the known 60 blits and line 1362.
+  - **In the 3/60 (2026-12-14):** SunView and its demos, `cursor_demo` and `canvas_demo` included, and OpenWindows and its demos all run without a fault (the author). `cg6vec run regs 1` matches the GX on all 113 registers, with no timeouts. The ten drawing suites (regs first, 65 minutes) give the same checksums as 12132352 on the 3/60 in all 14,456 drawing tests, with no timeouts, so the bursts changed no drawing in hardware either. Against the GX: the known 60 blits and line 1362.
     The six TEC suites (4 minutes) give the same answers as 12132352 and the simulation in all 8,100 tests, with no timeouts: `tauto` checksum for checksum, and the five others once their STATUS reads carry this run's starting history, 0x00019212 (found by search: the one value that matches, and it matches all 7,300).
 - **Why the suites never timed out on the 3/60:** `cg6vec` interprets its vector file, so its accesses come microseconds apart and the engine has mostly finished before the next one. libpixrect's loops write back to back. The simulated host does too, so the simulation's holds are the ones to trust.
 - **The TEC's speed.** Through build 12142104 the TEC ran its dot products one term at a time and held a 4×4 vertex with VDC and the divide for about 500 clocks (6 µs).
@@ -327,17 +377,17 @@ These need a real GX to settle; an SBus GX is register-compatible. The FBC manua
 
 ## 3. Sources
 
-- **On snowball** (`ssh snowball`, read-only):
-  - the Priem FBC manual (`first_party/P1_HW/sun3/arch_manual/Sun_GX_FBC_Jan1988.pdf`);
-  - the TEC and cursor manual (`third_party/P1_HW/sun4/datasheet/Sun_GX_TEC_Jan1988.pdf`);
+- **Documents and other implementations** (the author's archive):
+  - the Priem FBC manual (`Sun_GX_FBC_Jan1988.pdf`);
+  - the TEC and cursor manual (`Sun_GX_TEC_Jan1988.pdf`);
   - 800-5114-10 and the LSI L64845 manual;
   - Priem/Malachowsky patents US5038309 (TEC numbers), US5142668 (index loading), US5157764 (test window) and US4958146 (raster-op mux);
   - Romain Dolbeau's SBusFPGA (SBus TurboGX, rectangles only, no TEC);
-  - **the MiSTer Sun-3 core** (`third_party/P3_SYS_SW/sun3/emulator/MiSTer-devel_Sun-3_MiSTer.tar.gz`, GPL-3.0). Its `docs/cg6.md` is a GX spec checked against Sun's 68020 libpixrect, the PROM and xnews 2.0. It also has a C model of the card (`tools/cg6model`) and RTL (`rtl/sun3/sun3_cg6*.sv`). Its GX runs SunOS 4.1.1, SunView and OpenWindows 2.0 on an emulated 3/60. It leaves out the TEC's divide, VDC multiply, clip planes and exceptions; PICK; LINEAR/HRMONO; and COMMAND2–4.
-- **On this Mac:**
-  - the 3/60 PROM images (`~/Documents/sun/3_60/bootprom/Sun360/Roms/`, 3.0.1 is the only one with CG6 support);
-  - the sun3 4.1.1 driver (`~/Documents/sun/sunos_sources/4.1.1/SCCS_DIRECTORIES/sys/sundev/cgsix.c`);
-  - the 4.1.3 sundiag cg6 tests (`~/Documents/sun/sunos_sources/4.1.3/diagnostics/sundiag/tests/cg6/`).
+  - **the MiSTer Sun-3 core** (MiSTer-devel's `Sun-3_MiSTer`, GPL-3.0). Its `docs/cg6.md` is a GX spec checked against Sun's 68020 libpixrect, the PROM and xnews 2.0. It also has a C model of the card (`tools/cg6model`) and RTL (`rtl/sun3/sun3_cg6*.sv`). Its GX runs SunOS 4.1.1, SunView and OpenWindows 2.0 on an emulated 3/60. It leaves out the TEC's divide, VDC multiply, clip planes and exceptions; PICK; LINEAR/HRMONO; and COMMAND2–4.
+- **Sun's software** (the author's archive):
+  - the 3/60 boot PROM images (3.0.1 is the only one with CG6 support);
+  - the sun3 4.1.1 driver (`sys/sundev/cgsix.c`);
+  - the 4.1.3 sundiag cg6 tests (`diagnostics/sundiag/tests/cg6/`).
 - **Not used:** MAME's `cgsix.cpp` is an untested SBus TurboGX with no lines, polygons, clipping or TEC, and it ignores the plane mask. Use it for register names only.
 
 ## 4. FPGA budget
@@ -411,14 +461,9 @@ Add about 3,500 for the shared board logic, and that design does not fit as writ
 
 Each stage is checked in simulation, then on the 3/60 with host test programs in `fpga/hosttest/cg6/`.
 
-**Status (2026-12-11):**
-- Stages 1–3 are written, the TEC's arithmetic included (2026-12-14, section 2 "TEC arithmetic" and section 4). It has not run on the 3/60 yet.
+**Status (release 1.0.0):** stages 1 to 4 are done and run on the 3/60 (section 2, "In the 3/60"). Of stage 5, the TEC's 3D path and exceptions, sundiag and XGL are done; PICK, LINEAR/HRMONO and the test window are still to do, and PHIGS hasn't been tried.
 - `sim/cg6/tb_cg6.v` passes. It replays the PROM's set-up and checks every primitive against a reference frame buffer. The polygon reference is the GX's quadrilateral rule (section 2, "What gets drawn"); it used to be libpixrect's `pr_polygon2.c`, which the GX does not follow.
-- Nothing has run on the 3/60 yet.
-- `fpga/hosttest/cg6/cg6vec` is a differential test set: 14,569 numbered tests, one CRC each.
-  - It runs the same tests on a real SBus GX (the reference), on this board in the 3/60, and in simulation (`sim/cg6/tb_cg6vec.v`, `make vec`).
-  - Every suite plays end to end in simulation. Nothing has been compared with a real GX yet.
-  - Its README has the workflow.
+- `fpga/hosttest/cg6/cg6vec` is a differential test set: 14,569 numbered tests, one CRC each. It runs the same tests on a real SBus GX (the reference), on this board in the 3/60, and in simulation (`sim/cg6/tb_cg6vec.v`, `make vec`). Its README has the workflow.
 
 1. **PROM console:**
    - generic decode for the CG6 map;

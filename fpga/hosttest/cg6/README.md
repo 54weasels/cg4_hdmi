@@ -7,7 +7,7 @@ The same tests run in three places:
 |---|---|---|
 | A SPARCstation with an SBus GX | the real thing: the reference | `cg6vec run` |
 | The 3/60 with this board built as a CG6 (`make CARD=cg6`) | ours, on the P4 bus | `cg6vec run` |
-| The Mac | ours, in simulation (`../../sim/cg6/tb_cg6vec.v`) | `make vec` in `../../sim` |
+| A Mac or Linux PC | ours, in simulation (`../../sim/cg6/tb_cg6vec.v`) | `make vec` in `../../sim` |
 
 Each test prints one CRC-32 over everything it read back. Two cards agree on a test when the
 CRCs are equal. For a test that differs, `cg6vec raw` prints everything it read and every
@@ -89,7 +89,7 @@ K&R C, like the CG4 tools. On either Sun:
 cc -o cg6vec cg6vec.c
 ```
 
-On the Mac (for `gen`, and to check the program with `-f`, which runs against plain memory):
+On a Mac or Linux PC (for `gen`, and to check the program with `-f`, which runs against plain memory):
 
 ```
 cc -std=gnu89 -w -o cg6vec cg6vec.c
@@ -167,7 +167,7 @@ python3 ../hosttest/cg6/cg6cmp.py show cg6/golden/gx_v1_s1_raw_line.txt vec/raw_
 The bench makes register accesses over the P4 bus models, exactly as the 3/60 makes them.
 It fills and dumps the box straight in the SDRAM model.
 
-One test takes about 0.8 s on the Mac, so the whole set takes about 3 hours: run slices of a
+One test takes about 0.8 s on the author's Mac, so the whole set takes about 3 hours: run slices of a
 suite, or run several suites in parallel.
 
 ## Rasterisation probes
@@ -196,14 +196,16 @@ python3 probes.py cmp p.gx ../../sim/vec/probes_sim.raw   # status and pixel map
 ## Results from our card (`results/`)
 
 `p4_3_60_v1_s1.txt`: `cg6vec run all 1` with CG6 build 12131601 in the Sun 3/60 (2026-12-13).
-It matches the simulation in all 14,569 tests.
+It matches the simulation in all 14,569 tests. Later builds were checked against the simulation
+the same way (`../../../docs/cg6.md` section 2).
 
 `gx_tectime.txt` is from the real GX, not our card: `tectime 100000` on the SPARCstation
 (2026-12-14). `tectime.c` sends the same TEC vertex, COMMAND, register write or STATUS read
 back to back and prints ns per iteration, and whether STATUS showed BUSY right after a vertex.
-Build it like `cg6vec` (`cc -o tectime tectime.c`) and run it with no window system. It is
-meant for the GX: on our card in a 3/60 the heavy cases exceed the 3/60's bus timeout until the
-TEC is faster. docs/cg6.md section 2 compares it with the board.
+Build it like `cg6vec` (`cc -o tectime tectime.c`) and run it with no window system. Builds
+before 12151038 held the heavy cases past the 3/60's bus timeout. With 12151038, the release
+image, it runs on the 3/60: use N of a million there, because the 3/60's clock ticks every
+20 ms. `../../../docs/cg6.md`, "Status and performance", compares the two cards.
 
 ## Probe sets (`io/`)
 

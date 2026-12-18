@@ -1,7 +1,8 @@
 # Bench tools for a Sun 3/60
 
 These programs run on the Sun, as root, against `/dev/cgfour0`. They are what found and
-confirmed every fix made on the 3/60 (see `../../docs/build-history.md`, section 14).
+confirmed every fix made on the 3/60 (see `../../docs/build-history.md`, section 14). The CG6's
+tools, `cg6vec` and `tectime`, are in `cg6/` (`cg6/README.md`).
 
 They are K&R C for SunOS 4.1's bundled `cc`. Build them without `-O`:
 
@@ -41,8 +42,9 @@ memory lies past the visible plane, and the registers are described in `../rtl/c
 ./cg4dbg test [LINE]   check the video path on one source line (default 100)
 ```
 
-- **Build stamp.** `make` writes the date and time of each build into `../build/cg4/build_id.vh`.
-  Reading it back is the way to confirm which image a flash left running.
+- **Build stamp.** `make` writes the date and time of each build into `build_id.vh` in its build
+  folder (`../build/cg4/` by default). Reading it back is the way to confirm which image a flash
+  left running: release 1.0.0's CG4 reads 12112137.
 - **Switches.** These move the SDRAM read capture by a clock. In each field, 0 = normal,
   1 = a clock earlier, 2 = a clock later:
   - bits [1:0]: the video fetch;
@@ -59,7 +61,7 @@ memory lies past the visible plane, and the registers are described in `../rtl/c
 
 ## Getting files to the Sun
 
-`sunterm.py` runs on the Mac and drives the Sun's root console over a USB serial adapter
+`sunterm.py` runs on the computer (Mac or Linux) and drives the Sun's root console over a USB serial adapter
 (9600 7E1). It sends a line only after the previous one has echoed back, so the Sun's input
 never overflows. It also leaves the port without hanging up, so the login survives.
 
@@ -81,6 +83,8 @@ The default port is in the script; `--port` overrides it. The Sun's shell is csh
   programmer didn't show up once.
 - Check it is visible with `openFPGALoader --scan-usb`, where it is the SIPEED USB Debugger,
   0403:6010.
-- Flash with `make flash`, which reads the image back. Then unplug the USB and power the Sun on.
+- Flash with `openFPGALoader -b tangnano20k --write-flash --verify FILE.fs`, or `make flash`,
+  which runs the same command. Both read the image back. Then unplug the USB and power the Sun
+  on. `../../docs/getting-started.md` says which image is which.
 - Never flash while SunOS is running. The card stops answering while the flash runs, and comes
   back reset.

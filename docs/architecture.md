@@ -2,9 +2,11 @@
 
 A P4-bus card that must be a **transparent drop-in** for the Sun CG4 ("Prism": Bt458, 1152×900, 8-bit colour + overlay + enable planes), with HDMI output.
 
+This document is the CG4's specification and the board's. Built with `make CARD=cg6`, the same board is a GX instead; that is specified in [cg6.md](cg6.md).
+
 - **Module:** a **Sipeed Tang Nano 20K** (GW2AR-LV18QN88: 20.7K LUT4, 828 Kbit BSRAM, 64 Mbit 32-bit SDRAM in package, HDMI connector on the module).
 - **What the FPGA replaces:** the 42 VRAMs, all 11 PALs, the Bt458, the ECL clock and the analog video section.
-- **Reference:** the v1 reproduction in `../cg4/schematics/kicad` (netlist + PAL dumps). The saildart scan is an on-board variant and is used only for memory layout.
+- **Reference:** the v1 reproduction, [54weasels/cg4](https://github.com/54weasels/cg4) (`schematics/kicad`: netlist + PAL dumps). The saildart scan is an on-board variant and is used only for memory layout.
 
 Generated files:
 
@@ -143,10 +145,13 @@ INIT- (b30, RESET- in the P4 spec) is a no-connect on the original (501-1210). T
 
 ## 4. Status and open items
 
-The author routed the board in KiCad and Freerouting. A built card has run in a Sun 3/60 since 2026-12-09. Since 2026-12-11 it shows the PROM console and OpenWindows without artifacts, and passes the host-side tests in `fpga/hosttest`. Three things found on that machine overrule the trace (section 1): the Bt458 register select, the overlay plane order and the plane byte lanes. The history is in `docs/build-history.md`, section 14.
+The author routed the board in KiCad and Freerouting. A built card has run in a Sun 3/60 since 2026-12-09. Since 2026-12-11 the CG4 shows the PROM console and OpenWindows without artifacts, and passes the host-side tests in `fpga/hosttest`. Three things found on that machine overrule the trace (section 1): the Bt458 register select, the overlay plane order and the plane byte lanes. The history is in `docs/build-history.md`, section 14.
+
+The same board, built as a CG6 (GX), has run in the 3/60 since 2026-12-13: [cg6.md](cg6.md). Release 1.0.0 (2026-12-18) ships both bitstreams: [../CHANGELOG.md](../CHANGELOG.md).
 
 Open:
 1. **Card retention:** outline and standoff holes follow the P4 drawing. The HDMI sits in the 9-pin opening, with bracket holes H5/H6 for a user-made bracket.
-2. **Rear-panel fit:** choose the socket height so the HDMI receptacle lines up with the opening.
+2. **Rear-panel fit:** choose the socket height so the HDMI receptacle lines up with the opening (section 2.3).
 3. **SDRAM timing margin:** not measured yet (`fpga/README.md`).
 4. **30 and 50 Hz output modes on a Sun:** V.INTY- then follows the output frame rate.
+5. **CG6, `xgl_logo`:** the picture goes black for under a second now and then while XGL's `xgl_logo` demo runs ([cg6.md](cg6.md#status-and-performance)).

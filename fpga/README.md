@@ -1,7 +1,8 @@
 # CG4-HDMI gateware
 
-Target: Tang Nano 20K (GW2AR-LV18QN88C8/I7). Spec: `../docs/architecture.md` (CG4) and
-`../docs/cg6.md` (CG6, in progress).
+Target: Tang Nano 20K (GW2AR-LV18QN88C8/I7). Specs: `../docs/architecture.md` (the board and the
+CG4) and `../docs/cg6.md` (the CG6). To flash a release image or build one for your own card,
+start with `../docs/getting-started.md`.
 
 The board can carry one of two cards, chosen at build time. Both use the same pins, clocks,
 bus sequencer, SDRAM controller, RAMDAC and HDMI output (`rtl/common/`). Only the core differs:
@@ -10,32 +11,56 @@ bus sequencer, SDRAM controller, RAMDAC and HDMI output (`rtl/common/`). Only th
 ```
 make                  # CG4 bitstream -> build/cg4/cg4_hdmi.fs (yosys + nextpnr-himbaechel + apicula)
 make CARD=cg6         # CG6 bitstream -> build/cg6/cg6_hdmi.fs (SEED=5 first, else the best of SEEDS)
+make ... B=build/x    # any of these in another build folder (see "Bitstreams" below)
 make load [CARD=...]  # program SRAM (volatile) over the module's USB
 make flash [CARD=...] # program the module's flash, then read it back
 make sim              # all testbenches (Icarus Verilog); make -C sim DUMP=1 ... also writes VCDs
-make clean [CARD=...] # removes build/<card> only
+make clean [CARD=...] # removes the build folder, build/<card> or B
 ```
 The toolchain is OSS CAD Suite, expected at `~/Documents/oss-cad-suite` (override with `OSS=.../bin`).
-Each build stamps its date and time into `build/<card>/build_id.vh`. The Sun can read the CG4's
-stamp back with `hosttest/cg4dbg`; the CG6 does not use it.
+Release 1.0.0 was built with its 2026-11-28 build: yosys 0.71+140, nextpnr-himbaechel
+0.11.1-132, openFPGALoader 1.2.0.
+
+Each build stamps its date and time into `build_id.vh` in its folder. The Sun can read the CG4's
+stamp back with `hosttest/cg4dbg`; the CG6 does not use it, so the same sources always give the
+same CG6 netlist.
 
 The CG6 fills about 93% of the logic, and about half of all placement seeds fail at that fill.
 So it places through `place_seeds.sh`: `SEED` first, and if that fails every seed in `SEEDS` at
 once (`make CARD=cg6 SEEDS="1 2 3 4 5 6 7 8"`, the default), keeping the fastest that passes. It
 prints the seed to give as `SEED` next time. docs/cg6.md section 4 has the details.
 
-`build/cg4_hdmi.fs` and the other files directly in `build/` are build 12111840, the image
-verified on the 3/60 on 2026-12-11, kept as it was committed. New builds go to `build/<card>/`.
+## Bitstreams in `build/`
+
+| Folder | Card | Build | What |
+|---|---|---|---|
+| `build/cg4/` | CG4 | 12112137 | **release 1.0.0's CG4**, from the current source tree |
+| `build/cg6tec2/` | CG6 | 12151038 | **release 1.0.0's CG6**: the pipelined TEC, seed 5 |
+| `build/cg6burst/` | CG6 | 12142104 | SDRAM bursts and the bus-abort fix (SunView's `cursor_demo` and `canvas_demo`), with the first TEC |
+| `build/cg6tec/` | CG6 | 12132352 | the first build with the TEC |
+| `build/cg6/` | CG6 | 12131601 | the first CG6 without flicker; no TEC arithmetic |
+| `build/` itself | CG4 | 12111840 | the first image verified on the 3/60 (2026-12-11), from before the source tree was split |
+
+The older images are kept for reference and for bisecting. `make` and `make CARD=cg6` build into
+`build/cg4` and `build/cg6`, over the images there. `make` decides what to rebuild by file times,
+and a clone doesn't keep them, so it may also take a tracked image as up to date and flash it as
+it is. Give your own folder to avoid both, for example `make CARD=cg6 B=build/my-cg6` and then
+`make flash CARD=cg6 B=build/my-cg6`. `make clean` removes the whole folder, tracked images
+included.
 
 ## Status
 
-The card works in a Sun 3/60 under SunOS 4.1, verified 2026-12-11 with build 12111840:
-- boot PROM console and OpenWindows display without artifacts;
-- `cg4test` and `cg4seq` pass on every region;
-- `cg4dbg test` finds the video path right.
+The release images work in a Sun 3/60 with boot PROM 3.0.1 and SunOS 4.1.1 (`../CHANGELOG.md`):
+- **CG4:**
+  - the boot PROM console and OpenWindows display without artifacts (verified 2026-12-11 with
+    12111840);
+  - `cg4test` and `cg4seq` pass on every region, and `cg4dbg test` finds the video path right
+    (12112137, 2026-12-13).
+- **CG6** (12151038): `../docs/cg6.md`, "Status and performance".
 
-The tools are described in `hosttest/README.md`. How each problem was found is in
-`../docs/build-history.md`, section 14.
+The tools are described in `hosttest/README.md` (CG4) and `hosttest/cg6/README.md` (CG6). How
+each problem was found is in `../docs/build-history.md`, section 14, and in `../docs/cg6.md`
+section 2.
 
 ## Modules
 
@@ -55,10 +80,12 @@ The tools are described in `hosttest/README.md`. How each problem was found is i
 | `rtl/cg6/` | the CG6 (GX): see `rtl/cg6/README.md` |
 | `cg4_hdmi.cst` / `.sdc` | pins (from `tools/design.py`) and clock constraints, for every card |
 
-Resources and timing in build 12111840:
-- 3045 LUT4 (14%), 2115 DFF, 6 of 46 BSRAM and both rPLLs;
-- clk reaches 138 MHz after routing, for 81 MHz needed;
-- pclk reaches 140 MHz, for 75.6 MHz needed (it is constrained at 108).
+Resources and timing of the CG4 in build 12112137:
+- 3,031 LUT4 and 752 ALU (18% of the logic), 2,107 DFF, 6 of 46 BSRAM and both rPLLs;
+- clk reaches 133.9 MHz after routing, for 81 MHz needed;
+- pclk reaches 125.6 MHz, for 75.6 MHz needed (it is constrained at 108).
+
+The CG6's are in `../docs/cg6.md` section 4.
 
 ## Where the trace and the Sun disagreed
 
@@ -111,6 +138,17 @@ and `tb_tmds`; `sim/cg4/` the CG4's benches and `sim/cg6/` the CG6's.
   bench. `iverilog ... "-DDBG_CTL=8'h0A"` starts it with the old capture point. That reproduces
   the 3/60's broken picture and fails.
 - **`tb_tmds`**: decodes the encoder output back and checks the control codes and DC balance.
+- **`tb_cg6`**: the same host model on the CG6 core. It checks:
+  - the boot PROM's set-up, replayed;
+  - every primitive, against a reference frame buffer that follows the GX's rules
+    (`../docs/cg6.md` section 2);
+  - no line-fetch underrun while the engine draws;
+  - `cursor_demo`'s FONT pattern, failing on any bus cycle over 2.5 µs;
+  - cycles the host gives up on at every point, and the cycles after them.
+- **`tb_cg6vec`** (`make vec` in `sim/`): plays `cg6vec`'s numbered tests, the same ones that run
+  on the Sun and on a real GX. `hosttest/cg6/README.md`, "In simulation", has the workflow.
+
+`make sim` runs the first four; each prints PASS or FAIL.
 
 ## Bench bring-up on a bare Nano 20K
 
@@ -161,6 +199,7 @@ it boots Sipeed's demo, whose LED chaser drives the shared buffer-enable pins an
   active part of the last line of a 1504x937 frame at 92.94 MHz, which is 66 Hz).
   `tb_core` checks the width.
 - **INIT- (P4 b30):** unconnected on the original card, so it is ignored here too.
+- **The CG6:** its own open items are in `../docs/cg6.md`, "Status and performance".
 - **Bus timing:** the host waits 0.3-0.9 µs per access in simulation. The upper end is when it
   meets a video burst or a refresh. Acknowledging writes as soon as the data is latched would
   cut about a third.
